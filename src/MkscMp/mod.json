@@ -1,0 +1,11 @@
+{
+  "id": "mksc-mp",
+  "game_id": "mksc",
+  "display_name": "Super Circuit Online",
+  "version": "0.1.0",
+  "authors": ["WeAreAllYokoi"],
+  "minimum_recomp_version": "0.1.0",
+  "short_description": "Online races for up to 8 players.",
+  "description": "Online races for up to 8 players, with computer racers in the empty seats.",
+  "enabled_by_default": true
+}

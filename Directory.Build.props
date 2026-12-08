@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <!-- The host refuses a plugin built against any ModApi but its own, so this is the host's version. -->
+    <AdmgModApiVersion>0.1.9</AdmgModApiVersion>
+    <!-- Packages restore here, not into the machine-wide cache, which can hold locally packed copies under a published
+         version. -->
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)artifacts/nuget/</RestorePackagesPath>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

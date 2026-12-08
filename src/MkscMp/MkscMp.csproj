@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Build:   dotnet build -c Release
+    Package: bin/Release/net10.0/package/mksc-mp-<version>.zip
+  -->
+  <PropertyGroup>
+    <AssemblyName>mksc-mp</AssemblyName>
+    <RootNamespace>MkscMp</RootNamespace>
+    <Version>0.1.0</Version>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- A release build would otherwise name the folder it was built in -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- For compiling only: the game host provides it -->
+    <PackageReference Include="ADMG101.ModApi" Version="$(AdmgModApiVersion)"
+                      PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- The plugin states this version to the host (ApiVersion), so it has one source -->
+    <AssemblyMetadata Include="AdmgModApiVersion" Value="$(AdmgModApiVersion)" />
+    <None Include="mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <InternalsVisibleTo Include="MkscMp.Tests" />
+  </ItemGroup>
+
+  <Target Name="PackageMod" AfterTargets="Build">
+    <PropertyGroup>
+      <ModStaging>$(OutDir)package/$(AssemblyName)/</ModStaging>
+      <ModZip>$(OutDir)package/$(AssemblyName)-$(Version).zip</ModZip>
+    </PropertyGroup>
+    <RemoveDir Directories="$(ModStaging)" />
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll;mod.json" DestinationFolder="$(ModStaging)" />
+    <Delete Files="$(ModZip)" />
+    <ZipDirectory SourceDirectory="$(ModStaging)" DestinationFile="$(ModZip)" Overwrite="true" />
+  </Target>
+</Project>

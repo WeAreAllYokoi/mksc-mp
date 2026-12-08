@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/MkscMp/MkscMp.csproj" />
+  <Project Path="tests/MkscMp.Tests/MkscMp.Tests.csproj" />
+</Solution>
