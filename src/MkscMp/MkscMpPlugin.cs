@@ -5,7 +5,7 @@ using ADMG101.ModApi.Plugins;
 namespace MkscMp;
 
 /// <summary>
-/// The game plugin for online Super Circuit races. For now it loads and says whether the host gives it the room API.
+/// The game plugin for online Super Circuit races. It installs the engine when the host gives it the room API.
 /// </summary>
 public sealed class MkscMpPlugin : IGamePlugin
 {
@@ -22,14 +22,20 @@ public sealed class MkscMpPlugin : IGamePlugin
     /// <summary>The ModApi version the plugin was built against: Directory.Build.props' AdmgModApiVersion.</summary>
     public SemanticVersion ApiVersion { get; } = BuiltAgainst();
 
-    /// <summary>The plugin needs no API descriptor: it will find the game's functions by name.</summary>
+    /// <summary>The plugin needs no API descriptor: it finds the game's functions by name in Install.</summary>
     public bool Register(IPluginContext context)
     {
         _context = context;
         return true;
     }
 
-    public void Install(IPluginContext context) { }
+    public void Install(IPluginContext context)
+    {
+        if (context.Netplay is { } room)
+        {
+            new Engine(context, room).Install();
+        }
+    }
 
     public void ModsLoaded(IPluginContext context) { }
 

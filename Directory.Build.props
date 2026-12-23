@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- The host refuses a plugin built against any ModApi but its own, so this is the host's version. -->
-    <AdmgModApiVersion>0.1.9</AdmgModApiVersion>
+    <!-- The oldest ModApi with everything the plugin uses. A host with a later compatible one loads it too. -->
+    <AdmgModApiVersion>0.1.21</AdmgModApiVersion>
     <!-- Packages restore here, not into the machine-wide cache, which can hold locally packed copies under a published
          version. -->
     <RestorePackagesPath>$(MSBuildThisFileDirectory)artifacts/nuget/</RestorePackagesPath>
