@@ -4,6 +4,24 @@ Online races in Mario Kart: Super Circuit for up to 8 players, on ADMG-101, with
 It's a game plugin: ADMG-101 runs the rooms and carries everyone's buttons, and this plugin teaches the game to race
 with 8.
 
+## What it shows
+
+This is a prototype for romhackers to learn from: online play for a game that isn't Pokémon. Start with
+`src/MkscMp/MkscMpPlugin.cs`, which is short. From there:
+
+- **Write a plugin for a game without an SDK.** The class implements
+  [`IGamePlugin`](https://github.com/WeAreAllYokoi/eesdk/blob/main/docs/sdk/reference/platform/IGamePlugin.md). The
+  plugin finds the game's functions by name. The memory addresses and layouts it needs are in `src/MkscMp/Game.cs`. The
+  places of the game's pictures in the ROM are in `Screens/GameArt.cs` and `Online/TitleLabel.cs`, in the same folder.
+- **Play through an online room.** The `Engine` class, in `src/MkscMp/Engine*.cs`, uses
+  [`INetplayRoom`](https://github.com/WeAreAllYokoi/eesdk/blob/main/docs/sdk/reference/platform/INetplayRoom.md) to
+  start and end rounds, read every seat's buttons and check that all the PCs still agree.
+- **Give a game more players than it was made for.** The same class shows where a game built for 4 players had to change
+  for 8.
+- **Keep the rules apart from the game.** `RaceSpec.cs` and `RaceEnd.cs` can be tested without the game.
+
+It runs on the USA version of Super Circuit.
+
 ## What it does
 
 The plugin runs Grand Prix cups, VS races and Battle rounds over an ADMG-101 room:
@@ -44,8 +62,7 @@ ADMG-101 launcher.
 ## Build
 
 You need the .NET 10 SDK, and access to the package feed that has `ADMG101.ModApi`. The feed belongs to the ADMG-101
-organization on GitHub and is private until release; it takes a personal access token (classic) with the
-`read:packages` scope, from an account that can see it.
+organization on GitHub; it takes a personal access token (classic) with the `read:packages` scope.
 
 ```powershell
 $env:ADMG_PACKAGES_USER = '<your GitHub user name>'
@@ -90,3 +107,7 @@ in its Nakama configuration; ADMG-101's `server/nakama/README.md` has the form. 
 | `src/MkscMp/StateHash.cs` | FNV-1a 64-bit hash of shared race state for room drift checks |
 | `src/MkscMp/mod.json` | Its name and version, as the launcher shows them |
 | `tests/MkscMp.Tests` | Checks the plugin, `mod.json`, the ModApi version and the engine's rules |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
