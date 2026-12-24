@@ -152,15 +152,65 @@ internal static class Game
     /// <summary>Address of the u32 pointer to the single-player menu's state.</summary>
     public const uint MenuStatePointer = 0x0203EBE8;
 
-    /// <summary>U32 offset in the menu state for its step.</summary>
-    public const uint MenuStep = 0x0;
+    /// <summary>Address of the u16 step the single-player menu starts at; 0 is its first page.</summary>
+    public const uint MenuStartStep = 0x0203EBE4;
 
-    /// <summary>U32 offset in the menu state for the selected racer's menu index.</summary>
+    /// <summary>The menu's label for the number of players (1-P, 2-P and so on), or <see cref="MenuNoTab"/>.</summary>
+    public const uint MenuPlayersTab = 0x4;
+
+    /// <summary>What <see cref="MenuPlayersTab"/> holds for no label.</summary>
+    public const uint MenuNoTab = 0xFFFFFFFF;
+
+    /// <summary>U32 offset in the menu state for the last player's number: 0 for one player, -1 before that is picked.</summary>
+    public const uint MenuLastPlayer = 0x8;
+
+    /// <summary>U32 offset in the menu state for the mode picked; 0 is Grand Prix.</summary>
+    public const uint MenuMode = 0x10;
+
+    /// <summary>U32 offset in the menu state for the class picked: 0 to 2 for 50cc to 150cc.</summary>
+    public const uint MenuClass = 0x14;
+
+    /// <summary>U32 offset in the menu state for the confirmed racer's menu number.</summary>
     public const uint MenuRacerIndex = 0x18;
 
-    /// <summary>Menu step of the racer screen.</summary>
-    public const uint MenuStepRacer = 1;
+    /// <summary>U32 offset in the menu state for the racer screen's cursor, a place in <see cref="MenuRacers"/>.</summary>
+    public const uint MenuRacerCursor = 0x4EC;
 
-    /// <summary>Menu step of the cup screen.</summary>
-    public const uint MenuStepCup = 2;
+    /// <summary>The racer screen's places, <see cref="MenuRacerSize"/> bytes each.</summary>
+    public const uint MenuRacers = 0x080D9130;
+
+    public const uint MenuRacerPlaces = 9;
+
+    public const uint MenuRacerSize = 20;
+
+    /// <summary>U32 offset in a place of the racer screen for its menu number; 8 is RANDOM.</summary>
+    public const uint MenuRacerNumber = 0x10;
+
+    /// <summary>The title screen's scene (title_main).</summary>
+    public const uint TitleScene = 0x08000E6D;
+
+    /// <summary>The ghost screen's scene (ghost_main).</summary>
+    public const uint GhostScene = 0x0801CED1;
+
+    /// <summary>Address of the u32 pointer to the title screen's state.</summary>
+    public const uint TitleStatePointer = 0x03000000;
+
+    /// <summary>Offset in the title's state for its three options, <see cref="TitleOptionSize"/> bytes each, the id first.</summary>
+    public const uint TitleOptions = 0x74;
+
+    public const uint TitleOptionSize = 8;
+
+    public const uint TitleOptionCount = 3;
+
+    /// <summary>The title option that opens the link-play scene without its submenu; the plugin makes it ONLINE.</summary>
+    public const byte TitleOptionLink = 4;
+
+    /// <summary>The memory-mapped register of the buttons, 0 for a held one.</summary>
+    public const uint KeyInput = 0x04000130;
+
+    /// <summary>GBA key bit for B.</summary>
+    public const uint KeyB = 0x2;
+
+    /// <summary>Byte offset in RaceState for how many karts race.</summary>
+    public const uint KartCount = 0x7F1;
 }

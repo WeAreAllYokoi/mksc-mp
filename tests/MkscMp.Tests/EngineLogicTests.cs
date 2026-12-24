@@ -1,3 +1,4 @@
+using MkscMp.Online;
 using ADMG101.ModApi.Netplay;
 
 namespace MkscMp.Tests;
@@ -164,6 +165,18 @@ public sealed class EngineLogicTests
     }
 
     [Fact]
+    public void PostRace_AnotherRoomStartsItsRoundsAgainOrHasNoSeatYet()
+    {
+        NetplayState racing = NetplayState.None with { Phase = NetplayPhase.Round, Round = 2, MySeat = 0 };
+        Assert.False(PostRace.IsOtherRoom(racing, 2));
+        Assert.False(PostRace.IsOtherRoom(racing with { Round = 3 }, 2));
+        Assert.False(PostRace.IsOtherRoom(racing with { Phase = NetplayPhase.Picking, MySeat = -1 }, 2));
+        Assert.True(PostRace.IsOtherRoom(racing with { Phase = NetplayPhase.Gathering, Round = 0, MySeat = -1 }, 2));
+        Assert.True(PostRace.IsOtherRoom(racing with { Round = 5, MySeat = -1 }, 2));
+        Assert.False(PostRace.IsOtherRoom(NetplayState.None with { Phase = NetplayPhase.Gathering }, -1));
+    }
+
+    [Fact]
     public void PostRace_NextRoundStartedRequiresRoundPhaseAndDifferentRound()
     {
         Assert.True(PostRace.NextRoundStarted(NetplayPhase.Round, 2, 1));
@@ -172,46 +185,54 @@ public sealed class EngineLogicTests
         Assert.False(PostRace.NextRoundStarted(NetplayPhase.Countdown, 2, 1));
     }
 
+    [Theory]
+    [InlineData(0u, 0)]
+    [InlineData(3u, 6)]
+    [InlineData(7u, 2)]
+    [InlineData(8u, null)]
+    [InlineData(uint.MaxValue, null)]
+    public void MenuRacer_MapsTheScreensNumbers(uint menuNumber, int? racer) => Assert.Equal(racer, MenuRacer.From(menuNumber));
+
     [Fact]
-    public void MenuPick_RacerThenCupConfirmsOnceAndClearsNextFrame()
+    public void SeatInputs_TheQuestionToLeaveTakesThatSeatsButtonsOnly()
     {
-        var menuPick = new MenuPick();
-        Assert.Null(menuPick.Update(Game.MenuStepRacer, 3));
-        Assert.Equal(6, menuPick.Update(Game.MenuStepCup, 3));
-        Assert.Null(menuPick.Update(Game.MenuStepCup, 3));
+        const byte Start = 0x08, Accelerate = 0x01, SteerRight = 0x10;
+        var inputs = new SeatInputs();
+        ushort[] controls = new ushort[SeatInputs.Seats];
+        void Step(byte mine, byte other) => inputs.Update([mine, 0, other, 0], 2, controls);
+
+        Step(Accelerate, Accelerate);
+        Assert.Equal((0x8000, 0x8000), (controls[0], controls[1]));
+        Step(Accelerate | Start, Accelerate);
+        Assert.Equal((0, 0x8000), (controls[0], controls[1]));
+        Assert.Equal(MenuSound.Confirm, inputs.SoundOf(0));
+        Assert.Null(inputs.SoundOf(1));
+        // Holding the accelerator answers nothing, and the kart coasts
+        Step(Accelerate, Accelerate);
+        Assert.True(inputs.LeaveOf(0).IsOpen);
+        Assert.Equal(0, controls[0]);
+        Step(0, 0);
+        Step(SteerRight, SteerRight);
+        Assert.Equal((0, 0x0100), (controls[0], controls[1]));
+        Step(Accelerate, 0);
+        Assert.True(inputs.LeaveOf(0).Left);
+        Assert.False(inputs.LeaveOf(1).TakesKeys);
+        inputs.Reset();
+        Assert.False(inputs.LeaveOf(0).TakesKeys);
     }
 
     [Fact]
-    public void MenuPick_CupThenRacerThenCupMapsIndex()
+    public void RaceEnd_CountsDownTheLastTenSeconds()
     {
-        var menuPick = new MenuPick();
-        Assert.Null(menuPick.Update(Game.MenuStepCup, 0));
-        Assert.Null(menuPick.Update(Game.MenuStepRacer, 7));
-        Assert.Equal(2, menuPick.Update(Game.MenuStepCup, 7));
-    }
-
-    [Fact]
-    public void MenuPick_FirstFrameOnCupGivesNull()
-    {
-        var menuPick = new MenuPick();
-        Assert.Null(menuPick.Update(Game.MenuStepCup, 0));
-    }
-
-    [Fact]
-    public void MenuPick_OutOfRangeIndexGivesNull()
-    {
-        var menuPick = new MenuPick();
-        Assert.Null(menuPick.Update(Game.MenuStepRacer, 8));
-        Assert.Null(menuPick.Update(Game.MenuStepCup, 8));
-    }
-
-    [Fact]
-    public void MenuPick_ResetThenCupGivesNull()
-    {
-        var menuPick = new MenuPick();
-        Assert.Null(menuPick.Update(Game.MenuStepRacer, 1));
-        menuPick.Reset();
-        Assert.Null(menuPick.Update(Game.MenuStepCup, 1));
+        var end = new RaceEnd();
+        Assert.Null(end.SecondsLeft(100));
+        end.ShouldFinishRest(100, true);
+        Assert.Equal(10, end.SecondsLeft(100));
+        Assert.Equal(10, end.SecondsLeft(159));
+        Assert.Equal(9, end.SecondsLeft(160));
+        Assert.Equal(1, end.SecondsLeft(699));
+        Assert.Null(end.SecondsLeft(700));
+        Assert.Null(end.SecondsLeft(-1));
     }
 
     [Fact]

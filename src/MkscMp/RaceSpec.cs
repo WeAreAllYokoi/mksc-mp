@@ -13,13 +13,15 @@ namespace MkscMp;
 /// <param name="ExtraCourses">Whether the course is one of the Super NES courses, which have a table of their own.</param>
 /// <param name="ContinuesCup">Whether this is a cup's second to fourth race, which the game sets up itself.</param>
 /// <param name="LastOfSet">Whether the room votes after this race.</param>
+/// <param name="Computers">Whether computer racers take the empty places. A Battle has none either way.</param>
 internal sealed record RaceSpec(
     ushort Mode,
     byte EngineClass,
     int CourseIndex,
     bool ExtraCourses,
     bool ContinuesCup,
-    bool LastOfSet)
+    bool LastOfSet,
+    bool Computers = true)
 {
     public const string GrandPrixMode = "gp";
     public const string VsMode = "vs";
@@ -29,7 +31,9 @@ internal sealed record RaceSpec(
     public const int Courses = 40;
     public const int Arenas = 4;
 
-    private const int CoursesPerTable = 20;
+    /// <summary>The game's own courses, and the Super NES ones after them.</summary>
+    public const int CoursesPerTable = 20;
+
     private const byte Class150 = 2;
 
     /// <summary>How many rounds make a set in a mode: a cup's four races, or one race.</summary>
@@ -42,19 +46,20 @@ internal sealed record RaceSpec(
     public static RaceSpec From(NetplayState room)
     {
         bool last = room.SetRound >= room.SetLength;
+        (byte engineClass, bool computers) = ReadSettings(room.Settings);
         switch (room.Mode)
         {
             case GrandPrixMode:
                 int cup = Choose(room, Cups);
                 return new(
-                    Game.GrandPrixRace, ClassOf(room.Settings), cup * RacesPerCup % CoursesPerTable,
-                    cup * RacesPerCup >= CoursesPerTable, room.SetRound > 1, last);
+                    Game.GrandPrixRace, engineClass, cup * RacesPerCup % CoursesPerTable,
+                    cup * RacesPerCup >= CoursesPerTable, room.SetRound > 1, last, computers);
             case VsMode:
                 int course = Choose(room, Courses);
                 return new(
-                    Game.VsRace, ClassOf(room.Settings), course % CoursesPerTable, course >= CoursesPerTable, false, last);
+                    Game.VsRace, engineClass, course % CoursesPerTable, course >= CoursesPerTable, false, last, computers);
             case BattleMode:
-                return new(Game.BattleRace, ClassOf(room.Settings), Choose(room, Arenas), false, false, last);
+                return new(Game.BattleRace, engineClass, Choose(room, Arenas), false, false, last);
             default:
                 throw new InvalidOperationException($"The room's mode '{room.Mode}' isn't one this plugin plays.");
         }
@@ -78,28 +83,31 @@ internal sealed record RaceSpec(
     private static int Choose(NetplayState room, int count) =>
         room.Drawn is { } drawn && drawn >= 0 && drawn < count ? drawn : (int)(room.Seed % (uint)count);
 
-    // Public rooms are 150cc; a private room's settings can say "cc": 50 or 100
-    private static byte ClassOf(string settings)
+    // Public rooms are 150cc with computer racers; a private room's settings can say "cc": 50 or 100 and "cpu": false
+    private static (byte EngineClass, bool Computers) ReadSettings(string settings)
     {
         if (string.IsNullOrWhiteSpace(settings))
         {
-            return Class150;
+            return (Class150, true);
         }
         try
         {
             using JsonDocument json = JsonDocument.Parse(settings);
-            if (json.RootElement.ValueKind != JsonValueKind.Object
-                || !json.RootElement.TryGetProperty("cc", out JsonElement cc)
-                || cc.ValueKind != JsonValueKind.Number
-                || !cc.TryGetInt32(out int value))
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return Class150;
+                return (Class150, true);
             }
-            return value switch { 50 => 0, 100 => 1, _ => Class150 };
+            byte engineClass = Class150;
+            if (json.RootElement.TryGetProperty("cc", out JsonElement cc) && cc.ValueKind == JsonValueKind.Number && cc.TryGetInt32(out int value))
+            {
+                engineClass = value switch { 50 => 0, 100 => 1, _ => Class150 };
+            }
+            bool computers = !json.RootElement.TryGetProperty("cpu", out JsonElement cpu) || cpu.ValueKind != JsonValueKind.False;
+            return (engineClass, computers);
         }
         catch (JsonException)
         {
-            return Class150;
+            return (Class150, true);
         }
     }
 }

@@ -1,7 +1,10 @@
+using MkscMp.Online;
+
 namespace MkscMp;
 
 /// <summary>
-/// Tracks each seat's previous GBA buttons so newly pressed bits are only raised on edge transitions.
+/// Turns each seat's GBA buttons into the game's controls: newly pressed ones count once, and while a player is asked
+/// whether to leave, their buttons answer that and drive nothing, on every PC alike.
 /// </summary>
 internal sealed class SeatInputs
 {
@@ -10,7 +13,24 @@ internal sealed class SeatInputs
 
     private readonly ushort[] _previous = new ushort[Seats];
 
-    public void Reset() => Array.Clear(_previous);
+    private readonly LeaveBox[] _leave = [.. Enumerable.Range(0, Seats).Select(_ => new LeaveBox())];
+    private readonly MenuSound?[] _sounds = new MenuSound?[Seats];
+
+    /// <summary>The question to leave as a seat's player sees it.</summary>
+    public LeaveBox LeaveOf(int seat) => _leave[seat];
+
+    /// <summary>The sound a seat's last buttons made in the question, if any.</summary>
+    public MenuSound? SoundOf(int seat) => _sounds[seat];
+
+    public void Reset()
+    {
+        Array.Clear(_previous);
+        Array.Clear(_sounds);
+        foreach (LeaveBox box in _leave)
+        {
+            box.Reset();
+        }
+    }
 
     public void Update(ReadOnlySpan<byte> inputs, int seats, Span<ushort> controls)
     {
@@ -31,7 +51,9 @@ internal sealed class SeatInputs
         {
             ushort held = (ushort)((inputs[seat * 2] | (inputs[seat * 2 + 1] << 8)) & 0x3FF);
             ushort pressed = (ushort)(held & ~_previous[seat]);
-            controls[seat] = Controls.ToControl(held, pressed);
+            bool asked = _leave[seat].TakesKeys;
+            _sounds[seat] = _leave[seat].Press((Keys)pressed);
+            controls[seat] = asked || _leave[seat].TakesKeys ? (ushort)0 : Controls.ToControl(held, pressed);
             _previous[seat] = held;
         }
 
@@ -39,6 +61,7 @@ internal sealed class SeatInputs
         {
             controls[seat] = 0;
             _previous[seat] = 0;
+            _sounds[seat] = null;
         }
     }
 }

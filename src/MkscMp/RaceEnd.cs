@@ -18,6 +18,14 @@ internal sealed class RaceEnd
 
     public void Reset() => FirstFinishFrame = -1;
 
+    /// <summary>The seconds left to finish on a round frame, or null while nobody has finished or once it is over.</summary>
+    public int? SecondsLeft(long frame)
+    {
+        const int FramesPerSecond = 60;
+        long left = FirstFinishFrame + CutoffFrames - frame;
+        return FirstFinishFrame >= 0 && frame >= 0 && left > 0 ? (int)((left + FramesPerSecond - 1) / FramesPerSecond) : null;
+    }
+
     /// <summary>
     /// The kart that wins a Battle ended on time: the most balloons, then the better rank, then the lower kart number.
     /// </summary>

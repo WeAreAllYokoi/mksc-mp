@@ -3,11 +3,14 @@ using ADMG101.ModApi.Guest;
 using ADMG101.ModApi.Netplay;
 using ADMG101.ModApi.Plugins;
 using ADMG101.ModApi.Symbols;
+using ADMG101.ModApi.UI;
+using MkscMp.Online;
+using MkscMp.Screens;
 
 namespace MkscMp;
 
 /// <summary>
-/// Hooks Super Circuit's race loop to drive up to 8 human seats over the netplay room.
+/// Hooks Super Circuit's race loop to drive up to 8 human seats over the netplay room, and shows the room's screens over it.
 /// </summary>
 internal sealed class Engine
 {
@@ -18,14 +21,14 @@ internal sealed class Engine
     private readonly INetplayRoom _room;
     private readonly SeatInputs _seatInputs = new();
     private readonly RaceEnd _raceEnd = new();
-    private readonly MenuPick _menuPick = new();
     private readonly ushort[] _controls = new ushort[SeatInputs.Seats];
     private readonly byte[] _inputs = new byte[SeatInputs.Seats * SeatInputs.InputBytes];
     private readonly bool[] _takenOver = new bool[SeatInputs.Seats];
     /// <summary>The room seat driving each human kart this race, or -1.</summary>
     private readonly int[] _seatOfKart = new int[SeatInputs.Seats];
-    private readonly bool _devRoom = Environment.GetEnvironmentVariable("MKSC_DEV_ROOM") == "public";
-    private readonly string _devMode = Environment.GetEnvironmentVariable("MKSC_DEV_MODE") ?? RaceSpec.GrandPrixMode;
+    private readonly OnlineFlow _flow;
+    private readonly OnlineMenus _menus;
+    private readonly OnlineLayer _layer;
 
     /// <summary>The user id of each human kart in the current cup (kart index = driver slot 0..n-1).</summary>
     private string[] _cupUsers = [];
@@ -37,8 +40,6 @@ internal sealed class Engine
     private bool _raceReady;
     /// <summary>The race scene is showing a VS or Battle race from a room, whose after-race screens are the room's.</summary>
     private bool _roomEndsRace;
-    private int _pickedRacer = -1;
-    private int _sentChoice = -1;
     /// <summary>This PC's race for the round is set up and running.</summary>
     private bool _begun;
     private bool _ended;
@@ -48,10 +49,9 @@ internal sealed class Engine
     /// <summary>The game was told that every player's console is on the link cable.</summary>
     private bool _linkAnswered;
     private long _lastFrame = -1;
-    private bool _devRoomRequested;
+    /// <summary>The game is adding the computer racers to a race that gets none.</summary>
+    private bool _withoutComputers;
     private uint? _lastScene;
-    private uint _menuStep;
-    private int _cupScreenFrames;
     private int _lastResultsFrames;
     private int _hurryFrames;
 
@@ -59,6 +59,13 @@ internal sealed class Engine
     {
         _context = context;
         _room = room;
+        _flow = new OnlineFlow(room);
+        _menus = new OnlineMenus(context, room, _flow);
+        ReadOnlyMemory<byte> rom = context.StoredRom
+            ?? throw new InvalidOperationException("The online screens are drawn from the game's ROM, and the host gave none.");
+        var art = new ArtLibrary(new GameArt(rom), context.Mod.Manifest.Id);
+        art.Register(context.Mod);
+        _layer = new OnlineLayer(art);
         Array.Fill(_seatOfKart, -1);
     }
 
@@ -97,9 +104,14 @@ internal sealed class Engine
             "sub_803C4C0",
             "sub_8040E8C",
             "sub_804A878",
-            "sub_801E7C8");
+            "sub_801E7C8",
+            "sub_8002C24",
+            "sub_804AEE8");
+        functions.Require([.. OnlineMenus.Required]);
 
         _room.Changed += OnRoomChanged;
+        _context.Mod.Provide<IUiLayer>(_layer);
+        _menus.Install(functions, Guard);
 
         // The cable driver also hands this PC's keys to the menus, so it is only replaced once the race is set up
         functions.Wrap("sio2_vblank", (_, next) => Guard("sio2_vblank", () =>
@@ -192,8 +204,31 @@ internal sealed class Engine
         }));
 
         // Between two races of a room the game would go back to its menus: wait there for the room instead
-        functions.Wrap("title_main", (context, next) => Guard("title_main", () => WaitForRoom(functions, context, next)));
-        functions.Wrap("spm_main", (context, next) => Guard("spm_main", () => WaitForRoom(functions, context, next)));
+        functions.Wrap("title_main", (context, next) => Guard("title_main", () =>
+        {
+            if (WaitForRoom(functions, context))
+            {
+                return;
+            }
+            if (_flow.Step != OnlineStep.Off)
+            {
+                OnlineMenus.OpenMenuScene(context);
+                return;
+            }
+            next();
+        }));
+        functions.Wrap("spm_main", (context, next) => Guard("spm_main", () =>
+        {
+            if (WaitForRoom(functions, context))
+            {
+                return;
+            }
+            if (_flow.Step != OnlineStep.Off)
+            {
+                context.Write16(Game.MenuStartStep, 0);
+            }
+            next();
+        }));
 
         functions.Wrap("sub_8048D44", (context, next) => Guard("sub_8048D44", () =>
         {
@@ -202,7 +237,9 @@ internal sealed class Engine
                 _raceReady = false;
                 uint seed = _room.State.Seed;
                 context.Write32(Game.Random, seed);
+                _withoutComputers = _spec is { Computers: false };
                 next();
+                _withoutComputers = false;
                 // The race setup has just put the items' own random number back to 0
                 context.Write32(Game.ItemRandom, seed);
 
@@ -222,6 +259,29 @@ internal sealed class Engine
                 _begun = true;
                 _context.Mod.Log.Info($"mksc-mp: race set up, round {_round}, seed {seed:X8}");
                 return;
+            }
+            next();
+        }));
+
+        // Grand Prix fills its grid up to a number of karts that it sets to 8 just before it calls this
+        functions.Wrap("sub_8002C24", (context, next) => Guard("sub_8002C24", () =>
+        {
+            if (_withoutComputers)
+            {
+                context.Write8(Game.RaceState + Game.KartCount, (byte)_cupUsers.Length);
+            }
+            next();
+        }));
+
+        // Grand Prix also hands out the starting places from the last of eight up, and a kart only gains a place by passing the
+        // one in it. Two karts alone would be seventh and eighth all race, and the eighth would get no race display.
+        functions.Wrap("sub_804AEE8", (context, next) => Guard("sub_804AEE8", () =>
+        {
+            if (_withoutComputers && _spec is { Mode: Game.GrandPrixRace })
+            {
+                uint place = context.Registers.R1 - (uint)(SeatInputs.Seats - _cupUsers.Length);
+                context.Registers.R1 = place;
+                context.Write16(context.Registers.R2 + Game.DriverRank, (ushort)(place * 2));
             }
             next();
         }));
@@ -283,8 +343,7 @@ internal sealed class Engine
             if (_begun && !_ended && AllHumansFinished(context))
             {
                 _ended = true;
-                // The room's next vote starts when the round ends, so a cup's last round goes on until the standings are
-                // up: that leaves the trophy scene time to play before the next cup
+                // A cup's last round goes on until the standings are up, for the room's rest to begin with them
                 if (_roomEndsRace || _spec is not { LastOfSet: true })
                 {
                     _room.EndRound();
@@ -340,7 +399,7 @@ internal sealed class Engine
             uint kept = PostRace.AfterStep(before, after);
             if (kept == Game.PostRaceResults && before != kept && _spec is { LastOfSet: true })
             {
-                _room.EndRound();
+                _room.EndRound(PostRace.CupRestSeconds);
             }
             if (kept != after)
             {
@@ -386,6 +445,12 @@ internal sealed class Engine
     private void SetUpRace(IGameFunctions functions, GuestContext context, NetplayState room, RaceSpec spec)
     {
         functions.CallUnvalidated(context, "sub_8048C74", Game.RaceState);
+        // That leaves the last race's karts in the list. With fewer karts now, the rest would still be there, finished, on the
+        // PCs that raced it and on no other.
+        for (uint kart = 0; kart < SeatInputs.Seats; kart++)
+        {
+            context.Write32(Game.RaceState + Game.Drivers + kart * 4, 0);
+        }
         if (spec.Mode == Game.VsRace)
         {
             // The race reads each PC's own VS options, so every PC gets the game's defaults
@@ -409,7 +474,8 @@ internal sealed class Engine
         if (spec.Mode == Game.VsRace)
         {
             // Grand Prix adds its own computer racers; VS has none
-            foreach (uint racer in RaceSpec.ComputerRacers(racers, SeatInputs.Seats - _seats, room.Seed))
+            int computers = spec.Computers ? SeatInputs.Seats - _seats : 0;
+            foreach (uint racer in RaceSpec.ComputerRacers(racers, computers, room.Seed))
             {
                 functions.CallUnvalidated(context, "sub_804AE58", Game.RaceState, racer, 0);
             }
@@ -421,24 +487,21 @@ internal sealed class Engine
 
     /// <summary>
     /// Holds a game that raced in the room at the start of a menu scene until the room's next round, then goes straight to
-    /// the race. A game that left the room gets its menu.
+    /// the race and gives true. A game that left the room gets its menu.
     /// </summary>
-    private void WaitForRoom(IGameFunctions functions, GuestContext context, Action next)
+    private bool WaitForRoom(IGameFunctions functions, GuestContext context)
     {
-        if (_round >= 0 && _room.State.Phase != NetplayPhase.None)
+        if (_round >= 0 && _flow.Step == OnlineStep.Room)
         {
             _context.Mod.Log.Info($"mksc-mp: waiting for the room after round {_round}");
-            while (_room.State.Phase != NetplayPhase.None && !(InRound && _room.State.Round != _round))
+            while (_flow.Step == OnlineStep.Room && !(InRound && _room.State.Round != _round))
             {
                 functions.CallUnvalidated(context, "main_frameProc");
             }
-            if (InRound)
+            if (_flow.Step == OnlineStep.Room)
             {
-                context.Write32(Game.SceneState, Game.RaceScene);
-                byte changes = context.Read8(Game.SceneState + Game.SceneChanges);
-                context.Write8(Game.SceneState + Game.SceneChanges, (byte)((changes + 1) & 7));
-                context.Registers.R0 = 1;
-                return;
+                OnlineMenus.ChangeScene(context, Game.RaceScene);
+                return true;
             }
         }
         if (_linkAnswered)
@@ -452,7 +515,7 @@ internal sealed class Engine
             functions.CallUnvalidated(context, "sio2_stop");
             context.Write8(Game.RaceState + Game.HumanCount, 1);
         }
-        next();
+        return false;
     }
 
     /// <summary>Ends the race scene when the room's next round starts, or goes to the menu when the room is gone.</summary>
@@ -474,33 +537,21 @@ internal sealed class Engine
         _context.Mod.Log.Info($"mksc-mp: leaving round {_round}'s race for {(left ? "the menu" : "the next one")}");
     }
 
-    // There are no online menus yet: the development room is asked for once the player has picked a racer, so its
-    // first round starts with that pick
-    private void RequestDevRoom()
-    {
-        if (_devRoomRequested || !_room.IsAvailable)
-        {
-            return;
-        }
-        _devRoomRequested = true;
-        _room.Find(_devMode, "{}", SeatInputs.Seats, SeatInputs.InputBytes, RaceSpec.SetLength(_devMode));
-        _context.Mod.Log.Info($"mksc-mp: development room requested for {_devMode}");
-    }
-
     private void OnRoomChanged(NetplayState state)
     {
         // The room's next round can start while this game still shows the last race's results, which keep checking the
-        // link: only leaving the room ends the race here
-        if (state.Phase == NetplayPhase.None)
+        // link: only leaving the room, also for a friend's, ends the race here
+        bool none = state.Phase == NetplayPhase.None;
+        if (none || PostRace.IsOtherRoom(state, _round))
         {
             bool racing = _round >= 0 && _lastScene == Game.RaceScene;
             ResetRound();
             _roomLost = racing;
-            _devRoomRequested = false;
-            _round = -1;
+            // 0 is before any room's first round: the game waits for the new room's next one
+            _round = none ? -1 : 0;
             _cupUsers = [];
         }
-        SendChoice();
+        _flow.RoomChanged(state, Environment.TickCount64);
         string choices = string.Join(",", state.Roster.Select(s => s.Choice?.ToString() ?? "-"));
         _context.Mod.Log.Info(
             $"mksc-mp: room {state.Phase} round {state.Round} set {state.SetRound}/{state.SetLength} drawn " +
@@ -529,68 +580,6 @@ internal sealed class Engine
             }
             _lastScene = scene;
         }
-
-        if (scene != Game.MenuScene)
-        {
-            _menuStep = 0;
-            _menuPick.Reset();
-            return;
-        }
-
-        uint step;
-        uint menuIndex;
-        try
-        {
-            uint menu = _context.Machine.Memory.Read32(Game.MenuStatePointer);
-            if (menu < 0x02000000 || menu >= 0x02040000)
-            {
-                _menuStep = 0;
-                return;
-            }
-            step = _context.Machine.Memory.Read32(menu + Game.MenuStep);
-            menuIndex = _context.Machine.Memory.Read32(menu + Game.MenuRacerIndex);
-        }
-        catch (InvalidOperationException)
-        {
-            return;
-        }
-
-        _menuStep = step;
-        int? confirmed = _menuPick.Update(step, menuIndex);
-        if (confirmed.HasValue)
-        {
-            _pickedRacer = confirmed.Value;
-            _context.Mod.Log.Info($"mksc-mp: racer {_pickedRacer} picked");
-            if (_devRoom)
-            {
-                RequestDevRoom();
-            }
-            SendChoice();
-        }
-    }
-
-    /// <summary>
-    /// Sends the picked racer once the player is in a room; the room puts it in the next round's roster. It is sent
-    /// again on every countdown or picking update, because the launcher drops a request it gets while it is still joining
-    /// a lobby's room, and the room keeps only the latest choice anyway.
-    /// </summary>
-    private void SendChoice()
-    {
-        if (_pickedRacer < 0)
-        {
-            return;
-        }
-        NetplayPhase phase = _room.State.Phase;
-        bool beforeRound = phase is NetplayPhase.Countdown or NetplayPhase.Picking;
-        if (beforeRound || (phase == NetplayPhase.Round && _pickedRacer != _sentChoice))
-        {
-            if (_pickedRacer != _sentChoice)
-            {
-                _context.Mod.Log.Info($"mksc-mp: racer {_pickedRacer} sent as this player's choice");
-            }
-            _sentChoice = _pickedRacer;
-            _room.SetChoice(_pickedRacer);
-        }
     }
 
     private void ResetRound()
@@ -613,23 +602,17 @@ internal sealed class Engine
     {
         Guard("updateKeys", () =>
         {
-            // The race may only start once this PC is seated in a running round: the cup screen ignores A and START
-            // until then. Once seated, the round's racers are fixed, so B can't go back to change the racer.
-            if (_lastScene == Game.MenuScene && _menuStep == Game.MenuStepCup && _devRoomRequested)
-            {
-                // The room's race replaces whatever this screen picks, so it only has to be left.
-                bool press = InRound && _cupScreenFrames++ % 16 == 0;
-                context.Write16(Game.KeyPressed, (ushort)(press ? Game.KeyA : 0));
-            }
-            else
-            {
-                _cupScreenFrames = 0;
-            }
+            uint scene = context.Read32(Game.SceneState);
+            // In a round the question to leave goes through the room's inputs, until this PC's part in it is over. While the next
+            // round's race loads, _ended is still about the last one.
+            bool partOver = _ended && _room.RoundFrame < 0 && _round == _room.State.Round;
+            _menus.Update(context, scene, InRound && !partOver);
+            ShowScreens(context, scene);
 
-            // The trophy's summary waits for A. Once the room's next round has started everyone else is waiting for this
-            // PC, so A gets pressed for it.
+            // The trophy's summary waits for A. Once the room votes, the player would miss the vote, and once its next round
+            // has started everyone else is waiting for this PC, so A gets pressed for them.
             if (_round >= 0 && _lastScene != Game.RaceScene
-                && PostRace.NextRoundStarted(_room.State.Phase, _room.State.Round, _round))
+                && (_flow.WaitsForScene || PostRace.NextRoundStarted(_room.State.Phase, _room.State.Round, _round)))
             {
                 bool press = _hurryFrames++ % 16 == 0;
                 context.Write16(Game.KeyPressed, (ushort)(press ? Game.KeyA : 0));
@@ -668,6 +651,7 @@ internal sealed class Engine
                 _lastFrame = frame;
                 _seatInputs.Update(span, _seats, _controls);
                 HandOverLeftSeats(context, frame);
+                AnswerToLeave(context);
 
                 if (frame > 0 && frame % 60 == 0)
                 {
@@ -677,6 +661,55 @@ internal sealed class Engine
                 }
             }
         });
+    }
+
+    /// <summary>Leaves the race when this PC's player chose to. The buttons went through the room, so every PC knows.</summary>
+    private void AnswerToLeave(GuestContext context)
+    {
+        int seat = _room.State.MySeat;
+        if (seat < 0 || seat >= _seats)
+        {
+            return;
+        }
+        _menus.Play(context, _seatInputs.SoundOf(seat));
+        if (_seatInputs.LeaveOf(seat).Left)
+        {
+            _flow.LeaveRoom();
+        }
+    }
+
+    /// <summary>Gives the window this frame's screens: the flow's, and during a race the finish countdown and the question.</summary>
+    private void ShowScreens(GuestContext context, uint scene)
+    {
+        Backdrop behind = scene switch
+        {
+            Game.RaceScene when _begun && _spec is { Mode: Game.GrandPrixRace }
+                && context.Read32(Game.GrandPrixPostRaceState) == Game.PostRaceWaitForNext => Backdrop.Standings,
+            Game.RaceScene => Backdrop.Race,
+            Game.MenuScene or Game.TitleScene => Backdrop.Menus,
+            _ => Backdrop.Scene,
+        };
+        List<ScreenView> views = [.. _flow.Views(behind, Environment.TickCount64, _menus.Hidden)];
+        int seat = _room.State.MySeat;
+        if (_begun && InRound && _flow.Step == OnlineStep.Room && seat < _seats)
+        {
+            int kart = FindKartOfSeat(_seatOfKart, _cupUsers.Length, seat);
+            if (!_ended && kart >= 0 && !HasFinished(context, kart) && _raceEnd.SecondsLeft(_room.RoundFrame) is { } seconds)
+            {
+                views.Add(new FinishView(seconds));
+            }
+            if (_room.RoundFrame >= 0 && _seatInputs.LeaveOf(seat) is { IsOpen: true } box)
+            {
+                views.Add(_flow.LeaveQuestion(box));
+            }
+        }
+        _layer.Show(views);
+    }
+
+    private static bool HasFinished(GuestContext context, int kart)
+    {
+        uint driver = context.Read32(Game.RaceState + Game.Drivers + (uint)kart * 4);
+        return driver == 0 || (context.Read32(driver + Game.DriverFlags) & Game.DriverFinished) != 0;
     }
 
     private void Guard(string name, Action body)
