@@ -13,6 +13,8 @@ internal sealed partial class Engine
         functions.Wrap("sub_804A878", (context, next) => Guard("sub_804A878", () => FinishRace(context, next)));
         functions.Wrap("sub_801E7C8", (context, next) => Guard("sub_801E7C8", () => ShowCupResults(context, next)));
 
+        functions.Wrap("sub_80278E0", (context, next) => Guard("sub_80278E0", () => RankForTrophies(context, next)));
+
         // The game's VS and Battle after-race screens hold four players and end in its own menu, so a room's race shows
         // neither: the camera keeps following the karts until the room's next race.
         functions.Wrap("sub_8023AE8", (context, next) => Guard("sub_8023AE8", () => AfterRoomRace(context, next)));
@@ -71,7 +73,7 @@ internal sealed partial class Engine
 
     /// <summary>
     /// One frame of the boards after a cup's race: no retry screen, and the next race only when the room starts it. A cup's
-    /// last race is over for the room once its standings are up.
+    /// last race is over for the room once its points are added.
     /// </summary>
     private void ShowCupResults(GuestContext context, Action next)
     {
@@ -118,14 +120,59 @@ internal sealed partial class Engine
         }
         uint after = context.Read32(Game.GrandPrixPostRaceState);
         uint kept = PostRace.AfterStep(before, after);
-        if (kept == Game.PostRaceResults && before != kept && _spec is { LastOfSet: true })
+        // The results' first step adds the race's points, so from here on the standings are the cup's last
+        if (before == Game.PostRaceResults && after != before && _spec is { LastOfSet: true })
         {
-            _room.EndRound(PostRace.CupRestSeconds);
+            EndCup(context);
         }
         if (kept != after)
         {
             context.Write32(Game.GrandPrixPostRaceState, kept);
             _context.Mod.Log.Info($"mksc-mp: no retry screen, results for round {_round}");
+        }
+    }
+
+    /// <summary>Ends a cup's last round for the room, with the place of every player in the cup.</summary>
+    private void EndCup(GuestContext context)
+    {
+        var karts = new (int Points, bool Human)?[SeatInputs.Seats];
+        for (int kart = 0; kart < karts.Length; kart++)
+        {
+            uint driver = context.Read32(Game.RaceState + Game.Drivers + (uint)kart * 4);
+            if (driver != 0)
+            {
+                karts[kart] = (context.Read8(driver + Game.DriverCupPoints),
+                    (context.Read32(driver + Game.DriverFlags) & Game.DriverHuman) != 0);
+            }
+        }
+        int rest = PostRace.CupRest(_room.State.Season);
+        if (CupStandings.Places(karts, _seatOfKart, _seats) is { } places)
+        {
+            _room.EndRound(rest, places);
+            _context.Mod.Log.Info($"mksc-mp: cup over, places by seat {string.Join(",", places)}");
+        }
+        else
+        {
+            _room.EndRound(rest);
+            _context.Mod.Log.Warn("mksc-mp: cup over without places: a seat has no kart");
+        }
+    }
+
+    /// <summary>
+    /// Ranks the cup for the trophy scene. The game looks for this PC's player by racer, which with two players of the same
+    /// racer finds the better placed one, so the place comes from the kart instead.
+    /// </summary>
+    private static void RankForTrophies(GuestContext context, Action next)
+    {
+        next();
+        uint localDriver = context.Read32(Game.RaceState + Game.LocalDriver);
+        for (uint place = 0; localDriver != 0 && place < SeatInputs.Seats; place++)
+        {
+            if (context.Read32(Game.TrophyOrder + place * 4) == localDriver)
+            {
+                context.Registers.R0 = place;
+                return;
+            }
         }
     }
 

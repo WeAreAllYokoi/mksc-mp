@@ -104,6 +104,7 @@ internal sealed partial class Engine
             "sub_8040E8C",
             "sub_804A878",
             "sub_801E7C8",
+            "sub_80278E0",
             "sub_8002C24",
             "sub_804AEE8");
         functions.Require([.. OnlineMenus.Required]);

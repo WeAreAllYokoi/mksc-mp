@@ -1,3 +1,4 @@
+using ADMG101.ModApi.Netplay;
 using MkscMp.Online;
 using MkscMp.Screens;
 
@@ -33,12 +34,12 @@ public sealed class OnlineScreensTests
     private static readonly VoteCard[] Cups =
         [new(ArtLibrary.CourseName(0), null, "MUSHROOM CUP"), new(ArtLibrary.CourseName(4), null, "FLOWER CUP"), new(ArtLibrary.CourseName(12), null, "STAR CUP"), Random];
 
-    private static readonly LeaderboardRow[] Rows =
+    private static readonly NetplayBoardRow[] Rows =
     [
-        new(1, Yoshi, "GREENSHELL", 14, 212, false), new(2, Toad, "KINOPIO", 12, 198, false), new(3, Mario, "REDCAP", 11, 190, false),
-        new(4, DonkeyKong, "BARREL", 9, 171, false), new(5, Mario, "PLAYER ONE", 8, 142, true), new(6, Wario, "GOLDTOOTH", 6, 133, false),
-        new(7, Peach, "DAISYCHAIN", 6, 120, false), new(8, Bowser, "SPIKES", 4, 97, false), new(9, Luigi, "MANSION", 3, 88, false),
-        new(10, Yoshi, "EGGROLL", 2, 75, false),
+        new(1, "GREENSHELL", 212, 14, Yoshi, false), new(2, "KINOPIO", 198, 12, Toad, false), new(3, "REDCAP", 190, 11, Mario, false),
+        new(4, "BARREL", 171, 9, DonkeyKong, false), new(5, "PLAYER ONE", 142, 8, Mario, true), new(6, "GOLDTOOTH", 133, 6, Wario, false),
+        new(7, "SIXTEEN_LETTERS1", 1120, 16, Peach, false), new(8, "SPIKES", 97, 4, Bowser, false), new(9, "MANSION", 88, 3, null, false),
+        new(100, "SEVENTEEN_LETTERS", 75, 2, Luigi, false),
     ];
 
     private static readonly Dictionary<string, Action<Painter>> Screens = new()
@@ -58,7 +59,8 @@ public sealed class OnlineScreensTests
         ["battle-vote"] = p => new VoteView("CHOOSE A COURSE", Arenas, 1, null, 16, [new(Mario, true, 1), new(Peach, false, 1), new(Yoshi, false, 2)], true, null).Draw(p),
         ["finish"] = p => OnlineScreens.FinishCountdown(p, 10),
         ["next-race"] = p => OnlineScreens.NextRace(p, 14),
-        ["season"] = p => OnlineScreens.SeasonPoints(p, "1ST", 8, 6, 142),
+        ["season"] = p => OnlineScreens.SeasonPoints(p, 1, 8, 6, 142),
+        ["season-no-bonus"] = p => OnlineScreens.SeasonPoints(p, 4, 4, 0, 136),
         ["leaderboard"] = p => OnlineScreens.Leaderboard(p, Rows),
         ["no-scores"] = p => OnlineScreens.LeaderboardMessage(p, "NO SCORES YET."),
         ["scores-failed"] = p => OnlineScreens.LeaderboardMessage(p, "COULDN'T GET THE SCORES."),
@@ -66,6 +68,7 @@ public sealed class OnlineScreensTests
         ["leave-points"] = p => p.MessageBox("LEAVE THE CUP?", "YOU'LL LOSE 10 POINTS.", "> STAY     LEAVE"),
         ["leave-race"] = p => p.MessageBox("LEAVE THE RACE?", "> STAY     LEAVE"),
         ["idle"] = p => OnlineScreens.Message(p, "ONLINE", "YOU WERE TAKEN OUT FOR", "NOT RACING.", "YOU GOT A WARNING."),
+        ["idle-points"] = p => OnlineScreens.Message(p, "ONLINE", "YOU WERE TAKEN OUT FOR", "NOT RACING.", "YOU LOST 10 POINTS."),
         ["search-failed"] = p => OnlineScreens.Menu(p, "COULDN'T FIND A RACE.", ["TRY AGAIN", "BACK"], 0),
         ["connection-lost"] = p => OnlineScreens.Message(p, "ONLINE", "THE CONNECTION WAS LOST."),
         ["signed-out"] = p => OnlineScreens.Message(p, "ONLINE", "SIGN IN TO ADMG-101 TO", "PLAY ONLINE."),

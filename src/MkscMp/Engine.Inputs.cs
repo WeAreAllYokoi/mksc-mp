@@ -45,10 +45,10 @@ internal sealed partial class Engine
             _menus.Update(context, scene, InRound && !partOver);
             ShowScreens(context, scene);
 
-            // The trophy's summary waits for A. Once the room votes, the player would miss the vote, and once its next round
-            // has started everyone else is waiting for this PC, so A gets pressed for them.
+            // The trophy's summary waits for A. The player would miss the season points, or the vote, and once the room's next
+            // round has started everyone else is waiting for this PC, so A gets pressed for them.
             if (_round >= 0 && _lastScene != Game.RaceScene
-                && (_flow.WaitsForScene || PostRace.NextRoundStarted(_room.State.Phase, _room.State.Round, _round)))
+                && (_flow.WaitsForScene(Environment.TickCount64) || PostRace.NextRoundStarted(_room.State.Phase, _room.State.Round, _round)))
             {
                 bool press = _hurryFrames++ % 16 == 0;
                 context.Write16(Game.KeyPressed, (ushort)(press ? Game.KeyA : 0));

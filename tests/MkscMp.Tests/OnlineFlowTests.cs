@@ -152,16 +152,16 @@ public sealed class OnlineFlowTests
         FindVs();
         _room.Become(InRoom(NetplayPhase.Countdown) with { SetRound = 4, SetLength = 4 });
         Assert.Empty(_flow.Views(Backdrop.Scene, _now));
-        Assert.False(_flow.WaitsForScene);
+        Assert.False(_flow.WaitsForScene(_now));
 
         _room.Become(InRoom(NetplayPhase.Picking));
         Assert.Empty(_flow.Views(Backdrop.Scene, _now));
-        Assert.True(_flow.WaitsForScene);
+        Assert.True(_flow.WaitsForScene(_now));
         Press(Keys.A);
         Assert.Empty(Votes());
 
         Shown<VoteView>();
-        Assert.False(_flow.WaitsForScene);
+        Assert.False(_flow.WaitsForScene(_now));
         Press(Keys.A);
         Assert.Single(Votes());
     }
@@ -285,7 +285,7 @@ public sealed class OnlineFlowTests
         FindVs();
         _room.Become(InRoom(NetplayPhase.Picking));
         Press(Keys.Start);
-        Assert.Equal(new LeaveView("LEAVE THE RACE?", false), Shown<LeaveView>());
+        Assert.Equal(new LeaveView("LEAVE THE RACE?", null, false), Shown<LeaveView>());
         Press(Keys.A);
         Shown<VoteView>();
         Press(Keys.Start, Keys.Right, Keys.A);
@@ -294,10 +294,117 @@ public sealed class OnlineFlowTests
     }
 
     [Fact]
-    public void ACupCountsDownToItsNextRaceOnTheStandings()
+    public void APublicCupAsksForARaceOrTheLeaderboard()
     {
         _flow.Open();
         Press(Keys.A, Keys.A);
+        Assert.Equal(["RACE", "LEADERBOARD"], Menu().Choices);
+        Press(Keys.A);
+        Assert.Equal(OnlineStep.RacerScreen, _flow.Step);
+        _flow.RacerPicked(null);
+        Assert.Equal(["RACE", "LEADERBOARD"], Menu().Choices);
+        Press(Keys.B);
+        Assert.Equal(["MARIO GP", "VS", "BATTLE"], Menu().Choices);
+    }
+
+    [Fact]
+    public void TheLeaderboardTurnsItsPagesAndGoesBack()
+    {
+        _room.Board = Task.FromResult<IReadOnlyList<NetplayBoardRow>>(
+            [.. Enumerable.Range(1, 23).Select(i => new NetplayBoardRow(i, $"P{i}", 100 - i, 1, Yoshi, i == 12))]);
+        OpenLeaderboard();
+        Assert.Equal(["board gp"], _room.Asked);
+        Assert.Equal((1, 10), PlacesShown());
+        Press(Keys.Left);
+        Assert.Equal((1, 10), PlacesShown());
+        Press(Keys.Right);
+        Assert.Equal((11, 20), PlacesShown());
+        Press(Keys.Right, Keys.Right, Keys.A);
+        Assert.Equal((21, 23), PlacesShown());
+        Press(Keys.B);
+        Assert.Equal(1, Menu().Cursor); // still on LEADERBOARD
+    }
+
+    [Fact]
+    public void AnEmptyOrMissingLeaderboardSaysSo()
+    {
+        OpenLeaderboard();
+        Assert.Equal("NO SCORES YET.", Shown<LeaderboardMessageView>().Line);
+        Press(Keys.B);
+        _room.Board = Task.FromException<IReadOnlyList<NetplayBoardRow>>(new InvalidOperationException("no server"));
+        Press(Keys.A);
+        Press(default(Keys));
+        Assert.Equal("COULDN'T GET THE SCORES.", Shown<LeaderboardMessageView>().Line);
+        Press(Keys.A);
+        Assert.Equal(["RACE", "LEADERBOARD"], Menu().Choices);
+    }
+
+    [Fact]
+    public void ALeaderboardThatArrivesLateTakesNobodyOutOfWhereTheyWent()
+    {
+        var late = new TaskCompletionSource<IReadOnlyList<NetplayBoardRow>>();
+        _room.Board = late.Task;
+        OpenLeaderboard();
+        Press(Keys.A);
+        Assert.Equal(["board gp"], _room.Asked); // one request, however often it is pressed
+        Assert.Equal(["RACE", "LEADERBOARD"], Menu().Choices);
+        _room.Become(InRoom(NetplayPhase.Gathering)); // a friend's room
+        late.SetResult([]);
+        Press(default(Keys));
+        Assert.Equal(OnlineStep.RacerScreen, _flow.Step);
+    }
+
+    [Theory]
+    [InlineData(NetplayLeaving.Free, 0, null)]
+    [InlineData(NetplayLeaving.Warning, 0, "YOU'LL GET A WARNING.")]
+    [InlineData(NetplayLeaving.Points, 10, "YOU'LL LOSE 10 POINTS.")]
+    [InlineData(NetplayLeaving.Points, 1, "YOU'LL LOSE 1 POINT.")]
+    public void LeavingACupSaysWhatItCosts(NetplayLeaving leaving, int points, string? cost)
+    {
+        FindVs();
+        _room.Become(InRoom(NetplayPhase.Countdown) with { Mode = "gp", SetLength = 4, SetRound = 1, Season = new(leaving, points, null) });
+        Press(Keys.Start);
+        Assert.Equal(new LeaveView("LEAVE THE CUP?", cost, false), Shown<LeaveView>());
+    }
+
+    [Theory]
+    [InlineData(NetplayLeaving.Free, 0, null)]
+    [InlineData(NetplayLeaving.Warning, 0, "YOU GOT A WARNING.")]
+    [InlineData(NetplayLeaving.Points, 10, "YOU LOST 10 POINTS.")]
+    public void APlayerTakenOutIsToldWhatItCost(NetplayLeaving leaving, int points, string? cost)
+    {
+        FindVs();
+        _room.Become(InRoom(NetplayPhase.Round));
+        _room.Become(Gone(NetplayEnd.RemovedIdle) with { Season = new(leaving, points, null) });
+        string[] lines = ["YOU WERE TAKEN OUT FOR", "NOT RACING."];
+        Assert.Equal(cost is null ? lines : [.. lines, cost], Shown<MessageView>().Lines);
+    }
+
+    [Fact]
+    public void TheSeasonPointsFollowTheTrophiesAndEndThemInTime()
+    {
+        FindVs();
+        var result = new NetplayResult(1, 8, 4, 30);
+        NetplayState rest = InRoom(NetplayPhase.Countdown) with { Mode = "gp", SetLength = 4, SetRound = 4, SecondsLeft = 56 };
+        _room.Become(rest with { Season = new(NetplayLeaving.Free, 0, result) });
+        Assert.Empty(_flow.Views(Backdrop.Race, _now));
+        Assert.Empty(_flow.Views(Backdrop.Scene, _now));
+        Assert.False(_flow.WaitsForScene(_now + 47_000));
+        Assert.True(_flow.WaitsForScene(_now + 48_000));
+        Assert.Equal(new SeasonView(result), Shown<SeasonView>());
+
+        // A cup that doesn't count has nothing to end the trophies for
+        _room.Become(rest with { Season = new(NetplayLeaving.Free, 0, null) });
+        Assert.Empty(_flow.Views(Backdrop.Scene, _now));
+        Assert.False(_flow.WaitsForScene(_now + 55_000));
+        Assert.Equal(["WAITING FOR THE NEXT", "RACE."], Shown<WaitingView>().Lines);
+    }
+
+    [Fact]
+    public void ACupCountsDownToItsNextRaceOnTheStandings()
+    {
+        _flow.Open();
+        Press(Keys.A, Keys.A, Keys.A);
         _flow.RacerPicked(Yoshi);
         NetplayState state = InRoom(NetplayPhase.Countdown) with { Mode = "gp", SetLength = 4, SetRound = 1 };
         _room.Become(state);
@@ -311,7 +418,7 @@ public sealed class OnlineFlowTests
     public void TheRestAfterACupIsNoCountdownToARace()
     {
         _flow.Open();
-        Press(Keys.A, Keys.A);
+        Press(Keys.A, Keys.A, Keys.A);
         _flow.RacerPicked(Yoshi);
         _room.Become(InRoom(NetplayPhase.Countdown) with { Mode = "gp", SetLength = 4, SetRound = 4 });
         Assert.Empty(_flow.Views(Backdrop.Standings, _now));
@@ -401,6 +508,19 @@ public sealed class OnlineFlowTests
         _flow.Open();
         Press(Keys.A, Keys.Down, Keys.A);
         _flow.RacerPicked(Yoshi);
+    }
+
+    private void OpenLeaderboard()
+    {
+        _flow.Open();
+        Press(Keys.A, Keys.A, Keys.Down, Keys.A);
+        Press(default(Keys)); // the scores are taken on the frame after
+    }
+
+    private (int First, int Last) PlacesShown()
+    {
+        NetplayBoardRow[] rows = Shown<LeaderboardView>().Rows;
+        return (rows[0].Place, rows[^1].Place);
     }
 
     private void Press(params Keys[] keys)

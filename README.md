@@ -40,6 +40,9 @@ The plugin runs Grand Prix cups, VS races and Battle rounds over an ADMG-101 roo
   votes. The Super NES cups and courses are among them.
 - A public room is 150cc with computer racers. In a private one, the player who opens it chooses the class and whether
   computers race, friends join through its lobby, and START begins once one is there.
+- A server can keep a season for public cups. A finished cup then gives points by place, and SEASON POINTS shows them
+  after the trophies. Leaving a cup early costs a warning, and points if the player still has one; the question whether
+  to leave says which. PUBLIC's MARIO GP asks for RACE or LEADERBOARD, which lists the best 100.
 - START asks whether to leave, from the first vote on. A race goes on meanwhile. While a room is still being found or
   filled, B leaves it.
 - A race ends 10 seconds (600 round frames) after the first racer finishes; the racers still on the track are marked
@@ -82,6 +85,9 @@ release with a later compatible ModApi loads it too.
 Public rooms only accept the mods the server names for the game, so set `admg_room_public_mods_mario-kart-super-circuit`
 in its Nakama configuration; ADMG-101's `server/nakama/README.md` has the form. Private rooms need no setting.
 
+`admg_season_mario-kart-super-circuit_gp=on` turns on the season for public cups. The same README lists its numbers,
+such as the points by place and the penalty. Without it, LEADERBOARD says that it couldn't get the scores.
+
 ## How it's made
 
 | File | What it does |
@@ -94,6 +100,7 @@ in its Nakama configuration; ADMG-101's `server/nakama/README.md` has the form. 
 | `src/MkscMp/Controls.cs` | Translates held and newly pressed GBA button masks into the game's control word |
 | `src/MkscMp/RaceEnd.cs` | Enforces the 10-second cutoff after the first racer finishes, and the 12-minute limit, and picks the winner of a Battle stopped by it |
 | `src/MkscMp/PostRace.cs` | Skips the retry screen, and decides when every player's finish board is done and when the room's next round has started |
+| `src/MkscMp/CupStandings.cs` | Works out each player's place in a cup, as the game's trophy scene does |
 | `src/MkscMp/MenuRacer.cs` | Turns the racer screen's numbers into the game's racer numbers |
 | `src/MkscMp/Online/OnlineFlow.cs` | The way through the online menus, the room and back, without anything of the game's memory |
 | `src/MkscMp/Online/OnlineMenus.cs` | Puts that flow into the game's title screen and menus |

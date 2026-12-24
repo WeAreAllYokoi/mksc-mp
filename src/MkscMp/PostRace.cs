@@ -15,7 +15,15 @@ internal static class PostRace
     /// The seconds the room waits after a cup before it votes on the next one: the last standings and the trophy scene take
     /// about 40, and 6 more for a player on the podium.
     /// </summary>
-    public const int CupRestSeconds = 48;
+    private const int CupRestSeconds = 48;
+
+    /// <summary>How long the season points show after the trophies, before the vote.</summary>
+    public const int SeasonPointsSeconds = 8;
+
+    /// <summary>The seconds the room rests after a cup, from what leaving would cost just before the cup ends.</summary>
+    public static int CupRest(NetplaySeason? season) =>
+        // Leaving costs something only in a cup that gives points
+        season is null or { Leaving: NetplayLeaving.Free } ? CupRestSeconds : CupRestSeconds + SeasonPointsSeconds;
 
     /// <summary>Whether every player finished long enough ago for the standings to replace the finish order.</summary>
     public static bool BoardsDone(ReadOnlySpan<uint> framesSinceFinish)

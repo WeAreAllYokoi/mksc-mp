@@ -47,6 +47,9 @@ internal static class Game
     /// <summary>Byte offset in a driver struct for its slot index (0..7).</summary>
     public const uint DriverSlot = 0xEC;
 
+    /// <summary>Byte offset in a driver struct for its points in the cup.</summary>
+    public const uint DriverCupPoints = 0xC4;
+
     /// <summary>U16 offset in a driver struct for twice its place, from 0 for the leader.</summary>
     public const uint DriverRank = 0xBA;
 
@@ -139,6 +142,9 @@ internal static class Game
 
     /// <summary>Post-race state that waits for A or START before the next race.</summary>
     public const uint PostRaceWaitForNext = 0x19;
+
+    /// <summary>Address of the u32[8] pointers to the drivers in the order of the cup's final standings (sub_80278E0).</summary>
+    public const uint TrophyOrder = 0x0203EB90;
 
     /// <summary>GBA key bit for A.</summary>
     public const uint KeyA = 0x1;

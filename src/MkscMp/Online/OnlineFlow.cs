@@ -51,6 +51,8 @@ internal sealed class OnlineFlow(INetplayRoom room)
     /// <summary>How close together two arrivals are to count as other racers joining rather than one player.</summary>
     private const int ArrivalMilliseconds = 2000;
 
+    private const int BoardPageRows = 10;
+
     private static readonly string[] Modes = [RaceSpec.GrandPrixMode, RaceSpec.VsMode, RaceSpec.BattleMode];
 
     private readonly LeaveBox _leave = new();
@@ -78,11 +80,18 @@ internal sealed class OnlineFlow(INetplayRoom room)
     private long _noticeUntil;
     private long _deadline;
     private MenuSound? _sound;
+    // The leaderboard asked for and not here yet; the page it was asked from stays up until then
+    private Task<IReadOnlyList<NetplayBoardRow>>? _boardAsked;
+    // Null when the scores couldn't be read
+    private IReadOnlyList<NetplayBoardRow>? _board;
+    private int _boardPage;
 
     private enum Page
     {
         Place,
         Mode,
+        GrandPrix,
+        Leaderboard,
         Computers,
         SearchFailed,
         Message,
@@ -166,6 +175,10 @@ internal sealed class OnlineFlow(INetplayRoom room)
         {
             Show(Page.Computers, _computers ? 0 : 1);
         }
+        else if (IsPublicCup)
+        {
+            Show(Page.GrandPrix);
+        }
         else
         {
             Show(Page.Mode, Array.IndexOf(Modes, _mode));
@@ -180,7 +193,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
     {
         if (state.Phase == NetplayPhase.None)
         {
-            RoomGone(state.End);
+            RoomGone(state);
             return;
         }
         if (_leaving)
@@ -223,6 +236,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
     /// <summary>Takes the buttons pressed this frame. During a round the question to leave has its own (see the engine).</summary>
     public void Press(Keys pressed, bool inRound)
     {
+        TakeBoard();
         if (Step == OnlineStep.Menu)
         {
             PressMenu(pressed);
@@ -239,11 +253,12 @@ internal sealed class OnlineFlow(INetplayRoom room)
     }
 
     /// <summary>
-    /// Whether the room has gone on to its next vote or race while the game still shows a scene of its own, such as a cup's
-    /// trophies, that waits for the player to press A.
+    /// Whether the player should see one of the room's screens now while the game still shows a scene of its own, such as a
+    /// cup's trophies, that waits for the player to press A: a vote, what it drew, or the season points shortly before it.
     /// </summary>
-    public bool WaitsForScene => _behind == Backdrop.Scene && Step == OnlineStep.Room
-        && room.State is { Phase: NetplayPhase.Picking } or { Phase: NetplayPhase.Countdown, SetRound: 0 };
+    public bool WaitsForScene(long now) => _behind == Backdrop.Scene && Step == OnlineStep.Room
+        && (room.State is { Phase: NetplayPhase.Picking } or { Phase: NetplayPhase.Countdown, SetRound: 0 }
+            || (CupResult is not null && SecondsLeft(now) <= PostRace.SeasonPointsSeconds));
 
     /// <summary>Leaves without asking, back to PUBLIC or PRIVATE.</summary>
     public void LeaveRoom()
@@ -274,7 +289,22 @@ internal sealed class OnlineFlow(INetplayRoom room)
     }
 
     /// <summary>The question to leave as a picture, for the room as it is.</summary>
-    public LeaveView LeaveQuestion(LeaveBox box) => new(InCup ? "LEAVE THE CUP?" : "LEAVE THE RACE?", box.OnLeave);
+    public LeaveView LeaveQuestion(LeaveBox box) => new(InCup ? "LEAVE THE CUP?" : "LEAVE THE RACE?", CostOfLeaving, box.OnLeave);
+
+    private string? CostOfLeaving => room.State.Season switch
+    {
+        { Leaving: NetplayLeaving.Warning } => "YOU'LL GET A WARNING.",
+        { Leaving: NetplayLeaving.Points, Points: var points } => $"YOU'LL LOSE {Points(points)}.",
+        _ => null,
+    };
+
+    /// <summary>What the cup just finished gave this player, from its end until the next vote.</summary>
+    private NetplayResult? CupResult =>
+        room.State is { Phase: NetplayPhase.Countdown, SetRound: > 0 } state && state.SetRound == state.SetLength ? state.Season?.Result : null;
+
+    private bool IsPublicCup => !_private && _mode == RaceSpec.GrandPrixMode;
+
+    private static string Points(int points) => points == 1 ? "1 POINT" : string.Create(CultureInfo.InvariantCulture, $"{points} POINTS");
 
     private bool InCup => room.State is { Mode: RaceSpec.GrandPrixMode, SetRound: > 0, Waiting: false };
 
@@ -283,6 +313,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
         Step = OnlineStep.Menu;
         _page = page;
         _cursor = cursor;
+        _boardAsked = null;
         _leave.Reset();
     }
 
@@ -328,7 +359,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
         _leave.Reset();
     }
 
-    private void RoomGone(NetplayEnd end)
+    private void RoomGone(NetplayState state)
     {
         bool left = _leaving;
         bool wasIn = _asked;
@@ -340,10 +371,16 @@ internal sealed class OnlineFlow(INetplayRoom room)
         {
             return;
         }
-        switch (end)
+        switch (state.End)
         {
             case NetplayEnd.RemovedIdle:
-                ShowMessage("YOU WERE TAKEN OUT FOR", "NOT RACING.");
+                string[] taken = ["YOU WERE TAKEN OUT FOR", "NOT RACING."];
+                ShowMessage(state.Season switch
+                {
+                    { Leaving: NetplayLeaving.Warning } => [.. taken, "YOU GOT A WARNING."],
+                    { Leaving: NetplayLeaving.Points, Points: var points } => [.. taken, $"YOU LOST {Points(points)}."],
+                    _ => taken,
+                });
                 break;
             case NetplayEnd.JoinFailed when !_invited:
                 Show(Page.SearchFailed);
@@ -417,6 +454,11 @@ internal sealed class OnlineFlow(INetplayRoom room)
             }
             return;
         }
+        if (_page == Page.Leaderboard)
+        {
+            PressLeaderboard(pressed);
+            return;
+        }
         int choices = Choices().Length;
         if ((pressed & (Keys.A | Keys.Start)) != 0)
         {
@@ -432,6 +474,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
         {
             _sound = MenuSound.Move;
             _cursor--;
+            _boardAsked = null;
         }
         else if ((pressed & Keys.Down) != 0 && _cursor < choices - 1)
         {
@@ -440,10 +483,47 @@ internal sealed class OnlineFlow(INetplayRoom room)
         }
     }
 
+    private void PressLeaderboard(Keys pressed)
+    {
+        bool rows = _board is { Count: > 0 };
+        if ((pressed & Keys.B) != 0 || (!rows && (pressed & (Keys.A | Keys.Start)) != 0))
+        {
+            _sound = MenuSound.Back;
+            Show(Page.GrandPrix, 1);
+        }
+        else if ((pressed & Keys.Left) != 0 && _boardPage > 0)
+        {
+            _sound = MenuSound.Move;
+            _boardPage--;
+        }
+        else if ((pressed & Keys.Right) != 0 && (_boardPage + 1) * BoardPageRows < (_board?.Count ?? 0))
+        {
+            _sound = MenuSound.Move;
+            _boardPage++;
+        }
+    }
+
+    // The scores arrive on another thread, and the buttons come once a frame
+    private void TakeBoard()
+    {
+        if (_boardAsked is not { IsCompleted: true } board)
+        {
+            return;
+        }
+        _boardAsked = null;
+        if (Step == OnlineStep.Menu && _page == Page.GrandPrix)
+        {
+            _board = board.IsCompletedSuccessfully ? board.Result : null;
+            _boardPage = 0;
+            Show(Page.Leaderboard);
+        }
+    }
+
     private string[] Choices() => _page switch
     {
         Page.Place => ["PUBLIC", "PRIVATE"],
         Page.Mode => ["MARIO GP", "VS", "BATTLE"],
+        Page.GrandPrix => ["RACE", "LEADERBOARD"],
         Page.Computers => ["ON", "OFF"],
         _ => ["TRY AGAIN", "BACK"],
     };
@@ -458,8 +538,19 @@ internal sealed class OnlineFlow(INetplayRoom room)
                 break;
             case Page.Mode:
                 _mode = Modes[_cursor];
+                if (IsPublicCup)
+                {
+                    Show(Page.GrandPrix);
+                    break;
+                }
                 // Public rooms are 150cc with computer racers, and a Battle has neither classes nor computers
                 Step = _private && _mode != RaceSpec.BattleMode ? OnlineStep.ClassScreen : OnlineStep.RacerScreen;
+                break;
+            case Page.GrandPrix when _cursor == 0:
+                Step = OnlineStep.RacerScreen;
+                break;
+            case Page.GrandPrix:
+                _boardAsked ??= room.SeasonBoardAsync(RaceSpec.GrandPrixMode);
                 break;
             case Page.Computers:
                 _computers = _cursor == 0;
@@ -573,6 +664,9 @@ internal sealed class OnlineFlow(INetplayRoom room)
         Page.Message => new MessageView(_message),
         Page.SignedOut => new MessageView("SIGN IN TO ADMG-101 TO", "PLAY ONLINE."),
         Page.Place => new MenuView(null, Choices(), _cursor, _cursor == 1 ? "ONLY FRIENDS CAN JOIN." : null),
+        Page.Leaderboard when _board is null => new LeaderboardMessageView("COULDN'T GET THE SCORES."),
+        Page.Leaderboard when _board.Count == 0 => new LeaderboardMessageView("NO SCORES YET."),
+        Page.Leaderboard => new LeaderboardView([.. _board.Skip(_boardPage * BoardPageRows).Take(BoardPageRows)]),
         Page.Computers => new MenuView("COMPUTER RACERS", Choices(), _cursor, null),
         Page.SearchFailed => new MenuView("COULDN'T FIND A RACE.", Choices(), _cursor, null),
         _ => new MenuView(null, Choices(), _cursor, null),
@@ -604,6 +698,8 @@ internal sealed class OnlineFlow(INetplayRoom room)
                 return new VoteView(ballot.Title, ballot.Cards, _voteCursor, drawn, null, Voters(state, ballot), !menus, null);
             case NetplayPhase.Countdown when behind == Backdrop.Standings && !state.Waiting && state.SetRound < state.SetLength:
                 return new NextRaceView(SecondsLeft(now));
+            case NetplayPhase.Countdown when CupResult is { } result:
+                return menus ? new SeasonView(result) : null;
             default:
                 // A round this player isn't in, or the time between a cup's races with no standings to look at
                 return menus && !Seated ? new WaitingView(Racers(state), "WAITING FOR THE NEXT", "RACE.") : null;

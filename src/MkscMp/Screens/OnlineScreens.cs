@@ -1,4 +1,5 @@
 using System.Globalization;
+using ADMG101.ModApi.Netplay;
 using MkscMp.Online;
 
 namespace MkscMp.Screens;
@@ -11,9 +12,6 @@ internal sealed record RoomPlayer(int? Racer, bool IsMe, int? Vote = null);
 
 /// <summary>A choice of a vote: its picture, and its name as a picture or as text.</summary>
 internal sealed record VoteCard(string Picture, string? NamePicture, string NameText);
-
-/// <summary>A row of the season's leaderboard.</summary>
-internal sealed record LeaderboardRow(int Place, int Racer, string Name, int CupsWon, int Points, bool IsMe);
 
 /// <summary>Draws each online screen from what it shows. The text is the approved mockups'.</summary>
 internal static class OnlineScreens
@@ -113,9 +111,10 @@ internal static class OnlineScreens
     }
 
     /// <summary>What a finished public cup added to the season.</summary>
-    public static void SeasonPoints(Painter paint, string place, int placePoints, int winBonus, int total)
+    public static void SeasonPoints(Painter paint, int place, int placePoints, int winBonus, int total)
     {
         const int Left = 36, Right = 208, Top = 40, Step = 18;
+        paint.Backdrop();
         paint.TitleBar();
         paint.Title("SEASON POINTS");
         int y = Top;
@@ -125,7 +124,7 @@ internal static class OnlineScreens
             paint.TextRight(points, Right, y, numbers);
             y += Step;
         }
-        Row($"{place} PLACE", $"+{placePoints}", LetterStyle.Name, LetterStyle.Number);
+        Row($"{Ordinal(place)} PLACE", $"+{placePoints}", LetterStyle.Name, LetterStyle.Number);
         if (winBonus > 0)
         {
             Row("CUP WIN BONUS", $"+{winBonus}", LetterStyle.Name, LetterStyle.Number);
@@ -133,28 +132,32 @@ internal static class OnlineScreens
         Row("SEASON TOTAL", total.ToString(CultureInfo.InvariantCulture), LetterStyle.Gold, LetterStyle.Gold);
     }
 
+    private static string Ordinal(int place) => place switch { 1 => "1ST", 2 => "2ND", 3 => "3RD", _ => $"{place}TH" };
+
     /// <summary>A page of the season's leaderboard.</summary>
-    public static void Leaderboard(Painter paint, IReadOnlyList<LeaderboardRow> rows)
+    public static void Leaderboard(Painter paint, IReadOnlyList<NetplayBoardRow> rows)
     {
-        const int Top = 27, Step = 13, PlaceRight = 26, FaceX = 29, FaceSize = 12, NameX = 45, CupsRight = 186, PointsRight = 234;
+        const int Top = 27, Step = 13, PlaceRight = 26, FaceX = 29, FaceSize = 12, NameX = 45, CupsRight = 194, CupsTitleRight = 186, PointsRight = 234;
+        // A name of 16 letters ends right before two digits of cups, whose heading stands clear of the next one
+        const int NameLetters = 16;
         paint.Backdrop();
         paint.ListPanel();
         paint.TitleBar();
         paint.Title(LeaderboardTitle);
-        paint.TextRight("CUPS", CupsRight, 5, LetterStyle.Gold);
+        paint.TextRight("CUPS", CupsTitleRight, 5, LetterStyle.Gold);
         paint.TextRight("POINTS", PointsRight + 4, 5, LetterStyle.Gold);
         for (int i = 0; i < rows.Count; i++)
         {
-            LeaderboardRow row = rows[i];
+            NetplayBoardRow row = rows[i];
             int y = Top + i * Step;
             if (row.IsMe)
             {
                 paint.OwnRow(y - 1, Step);
             }
             paint.TextRight(row.Place.ToString(CultureInfo.InvariantCulture), PlaceRight, y - 2, LetterStyle.Number);
-            paint.Face(row.Racer, isMe: false, FaceX, y, FaceSize);
-            paint.Text(row.Name, NameX, y - 2, row.IsMe ? LetterStyle.Gold : LetterStyle.Name);
-            paint.TextRight(row.CupsWon.ToString(CultureInfo.InvariantCulture), CupsRight, y - 2, LetterStyle.Number);
+            paint.Face(row.Choice is >= 0 and < SeatInputs.Seats ? row.Choice : null, isMe: false, FaceX, y, FaceSize);
+            paint.Text(row.Name.Length > NameLetters ? row.Name[..NameLetters] : row.Name, NameX, y - 2, row.IsMe ? LetterStyle.Gold : LetterStyle.Name);
+            paint.TextRight(row.Wins.ToString(CultureInfo.InvariantCulture), CupsRight, y - 2, LetterStyle.Number);
             paint.TextRight(row.Points.ToString(CultureInfo.InvariantCulture), PointsRight, y - 2, LetterStyle.Number);
         }
     }

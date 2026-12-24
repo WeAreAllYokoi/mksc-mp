@@ -279,4 +279,13 @@ public sealed class EngineLogicTests
         Assert.Equal(1, seatOfKart[1]);
         Assert.Equal(-1, Engine.FindKartOfSeat(seatOfKart, cupUsers.Length, 2));
     }
+
+    [Fact]
+    public void TheRestAfterACupIsLongerOnlyWhenPointsFollow()
+    {
+        Assert.Equal(48, PostRace.CupRest(null));
+        Assert.Equal(48, PostRace.CupRest(new NetplaySeason(NetplayLeaving.Free, 0, null)));
+        Assert.Equal(56, PostRace.CupRest(new NetplaySeason(NetplayLeaving.Warning, 0, null)));
+        Assert.Equal(56, PostRace.CupRest(new NetplaySeason(NetplayLeaving.Points, 10, null)));
+    }
 }

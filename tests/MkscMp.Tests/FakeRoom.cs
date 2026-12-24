@@ -11,6 +11,9 @@ internal sealed class FakeRoom : INetplayRoom
 
     public List<string> Asked { get; } = [];
 
+    /// <summary>What the next request for the season's board gets.</summary>
+    public Task<IReadOnlyList<NetplayBoardRow>> Board { get; set; } = Task.FromResult<IReadOnlyList<NetplayBoardRow>>([]);
+
     public event Action<NetplayState>? Changed;
 
     public event Action<int, long>? SeatLeft { add { } remove { } }
@@ -56,4 +59,10 @@ internal sealed class FakeRoom : INetplayRoom
     public void EndRound() => throw new NotSupportedException();
 
     public void EndRound(int restSeconds) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<NetplayBoardRow>> SeasonBoardAsync(string mode)
+    {
+        Asked.Add($"board {mode}");
+        return Board;
+    }
 }
