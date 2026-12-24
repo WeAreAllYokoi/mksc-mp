@@ -9,7 +9,7 @@ internal enum LetterStyle
     /// <summary>The game's own dialog blue.</summary>
     Dialog,
 
-    /// <summary>The pink of the names on the results board.</summary>
+    /// <summary>The pink of Peach's name on the results board, for every name.</summary>
     Name,
 
     /// <summary>The pale blue of the board's numbers.</summary>

@@ -11,13 +11,13 @@ internal abstract record ScreenView
     public abstract void Draw(Painter paint);
 }
 
-/// <summary>A menu with a cursor.</summary>
+/// <summary>Up to three choices, with a question above or a note below them.</summary>
 internal sealed record MenuView(string? Question, IReadOnlyList<string> Choices, int Cursor, string? Note) : ScreenView
 {
     public override void Draw(Painter paint) => OnlineScreens.Menu(paint, Question, Choices, Cursor, Note);
 }
 
-/// <summary>A message the player reads and closes.</summary>
+/// <summary>Stays until the player presses A, B or START, or a friend's room opens.</summary>
 internal sealed record MessageView(params string[] Lines) : ScreenView
 {
     public override void Draw(Painter paint) => OnlineScreens.Message(paint, "ONLINE", Lines);
@@ -34,8 +34,7 @@ internal sealed record VoteView(
     string Title, IReadOnlyList<VoteCard> Cards, int Cursor, int? Drawn, int? SecondsLeft, IReadOnlyList<RoomPlayer> Players,
     bool OverRace, string? Notice) : ScreenView
 {
-    public override void Draw(Painter paint) =>
-        OnlineScreens.Vote(paint, Title, Cards, Cursor, Drawn, SecondsLeft, Players, OverRace, Notice);
+    public override void Draw(Painter paint) => OnlineScreens.Vote(paint, this);
 }
 
 /// <summary>The seconds to a cup's next race, on the results.</summary>
@@ -44,7 +43,7 @@ internal sealed record NextRaceView(int Seconds) : ScreenView
     public override void Draw(Painter paint) => OnlineScreens.NextRace(paint, Seconds);
 }
 
-/// <summary>The seconds left to finish the race.</summary>
+/// <summary>Shown from the first racer's finish until this PC's player is in too.</summary>
 internal sealed record FinishView(int Seconds) : ScreenView
 {
     public override void Draw(Painter paint) => OnlineScreens.FinishCountdown(paint, Seconds);

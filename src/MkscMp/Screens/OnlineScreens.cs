@@ -1,8 +1,9 @@
 using System.Globalization;
+using MkscMp.Online;
 
 namespace MkscMp.Screens;
 
-/// <summary>A player in the room as the screens show one.</summary>
+/// <summary>A player in the room: a face in the row of eight, and a small one under the card they voted for.</summary>
 /// <param name="Racer">The game's racer number, or null while the room doesn't have it yet.</param>
 /// <param name="IsMe">Whether it's this PC's player.</param>
 /// <param name="Vote">The place of the card they voted for, or null.</param>
@@ -54,35 +55,34 @@ internal static class OnlineScreens
     /// A vote. It lies over the race that just ended, or on the menus' background with the room's players when there was
     /// none.
     /// </summary>
-    public static void Vote(
-        Painter paint, string title, IReadOnlyList<VoteCard> cards, int cursor, int? drawn, int? secondsLeft,
-        IReadOnlyList<RoomPlayer> players, bool overRace, string? notice)
+    public static void Vote(Painter paint, VoteView vote)
     {
-        if (!overRace)
+        int shownPlace = vote.Drawn ?? vote.Cursor;
+        if (!vote.OverRace)
         {
             paint.Backdrop();
         }
         paint.TitleBar();
-        paint.Title(title);
-        if (secondsLeft is { } seconds)
+        paint.Title(vote.Title);
+        if (vote.SecondsLeft is { } seconds)
         {
             const int Right = 236, Y = -8, Scale = 2;
             paint.Number(seconds, Right - seconds.ToString(CultureInfo.InvariantCulture).Length * Painter.LetterWidth * Scale, Y, Scale);
         }
-        for (int i = 0; i < cards.Count; i++)
+        for (int i = 0; i < vote.Cards.Count; i++)
         {
             int place = i;
-            paint.Card(cards[i].Picture, i, i == (drawn ?? cursor), drawn is { } winner && winner != i, players.Where(p => p.Vote == place));
+            paint.Card(vote.Cards[i].Picture, i, i == shownPlace, vote.Drawn is { } winner && winner != i, vote.Players.Where(p => p.Vote == place));
         }
-        if (!overRace)
+        if (!vote.OverRace)
         {
-            paint.Room(players);
+            paint.Room(vote.Players);
         }
         paint.Strip();
-        VoteCard shown = cards[drawn ?? cursor];
-        if (notice is not null)
+        VoteCard shown = vote.Cards[shownPlace];
+        if (vote.Notice is not null)
         {
-            paint.StripText(notice);
+            paint.StripText(vote.Notice);
         }
         else if (shown.NamePicture is not null)
         {
@@ -94,7 +94,7 @@ internal static class OnlineScreens
         }
     }
 
-    /// <summary>The seconds left to finish once first place is in.</summary>
+    /// <summary>The seconds the others have left once the first racer is in, as one big number near the top.</summary>
     public static void FinishCountdown(Painter paint, int seconds)
     {
         const int CenterX = 120, Y = 34, Scale = 2;

@@ -105,7 +105,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
         return sound;
     }
 
-    /// <summary>The player chose ONLINE on the title screen.</summary>
+    /// <summary>Starts at PUBLIC or PRIVATE, or says to sign in when the launcher gave the game no rooms or is gone.</summary>
     public void Open()
     {
         if (Step == OnlineStep.Off)
@@ -172,7 +172,10 @@ internal sealed class OnlineFlow(INetplayRoom room)
         }
     }
 
-    /// <summary>The room changed.</summary>
+    /// <summary>
+    /// Follows the room: to a vote, into a friend's room, or back to the menus when it is gone, with a message when the player
+    /// was taken out or the connection was lost.
+    /// </summary>
     public void RoomChanged(NetplayState state, long now)
     {
         if (state.Phase == NetplayPhase.None)
@@ -242,7 +245,7 @@ internal sealed class OnlineFlow(INetplayRoom room)
     public bool WaitsForScene => _behind == Backdrop.Scene && Step == OnlineStep.Room
         && room.State is { Phase: NetplayPhase.Picking } or { Phase: NetplayPhase.Countdown, SetRound: 0 };
 
-    /// <summary>The player chose to leave the room.</summary>
+    /// <summary>Leaves without asking, back to PUBLIC or PRIVATE.</summary>
     public void LeaveRoom()
     {
         Leave();

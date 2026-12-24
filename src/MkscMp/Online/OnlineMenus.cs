@@ -36,7 +36,7 @@ internal sealed class OnlineMenus(IPluginContext context, INetplayRoom room, Onl
     /// </summary>
     public bool Hidden => _leaving;
 
-    /// <summary>The functions the menus need.</summary>
+    /// <summary>What the engine checks for before it hooks anything, so a build without one fails with its name.</summary>
     public static IReadOnlyList<string> Required { get; } =
     [
         "title_loadGraphics", "multilink_main", "sub_8004860", "sub_8007138", "sub_800AF94", "main_frameProc", "m4aSongNumStart",

@@ -44,7 +44,6 @@ internal sealed class Picture(int width, int height)
         }
     }
 
-    /// <summary>The part of the picture in a rectangle.</summary>
     public Picture Crop(int x, int y, int width, int height)
     {
         var part = new Picture(width, height);

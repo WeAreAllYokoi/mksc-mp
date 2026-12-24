@@ -70,7 +70,7 @@ in its Nakama configuration; ADMG-101's `server/nakama/README.md` has the form. 
 | File | What it does |
 | --- | --- |
 | `src/MkscMp/MkscMpPlugin.cs` | The plugin the game host loads |
-| `src/MkscMp/Engine.cs` | Hooks the game's race, menu, and results code and drives it from the room |
+| `src/MkscMp/Engine.cs` | Hooks the game's code and drives it from the room; `Engine.RaceSetup.cs`, `Engine.Inputs.cs` and `Engine.RaceEnd.cs` hold a race's start, its running and its end |
 | `src/MkscMp/RaceSpec.cs` | Works out the mode, class and course of a round from the room's state |
 | `src/MkscMp/Game.cs` | Memory addresses, struct offsets, and flags for Super Circuit (USA) |
 | `src/MkscMp/SeatInputs.cs` | Tracks each seat's previous GBA buttons so newly pressed bits fire only on edges |

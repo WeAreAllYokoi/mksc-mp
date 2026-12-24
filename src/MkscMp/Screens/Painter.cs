@@ -68,7 +68,7 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
-    /// <summary>A screen title in gold capitals.</summary>
+    /// <summary>Gold capitals from the top left corner.</summary>
     public void Title(string text)
     {
         int x = TitleX;
@@ -84,7 +84,7 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
-    /// <summary>The black bar behind a title over a race.</summary>
+    /// <summary>Keeps a title readable when a race shows behind it.</summary>
     public void TitleBar() => Fill(0, 0, GameArt.ScreenWidth, BarHeight, Black);
 
     public void Text(string text, int x, int y, LetterStyle style)
@@ -133,7 +133,7 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
-    /// <summary>The message box with up to three lines.</summary>
+    /// <summary>Has room for three lines.</summary>
     public void MessageBox(params ReadOnlySpan<string> lines)
     {
         Picture(ArtLibrary.MessageBox, 0, BoxY);
@@ -143,7 +143,7 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
-    /// <summary>The big Game Boy Advance with Mario on its screen.</summary>
+    /// <summary>Mario's head is a picture of its own, laid over the empty screen of a big Game Boy Advance.</summary>
     public void Console()
     {
         const int X = 57, Y = 6, Scale = 2, HeadX = 89, HeadY = 42;
@@ -227,7 +227,7 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
-    /// <summary>The black strip at the bottom between two checkered flags.</summary>
+    /// <summary>Closes a vote at the bottom, with a checkered flag on each side of the name.</summary>
     public void Strip()
     {
         Fill(0, StripY, GameArt.ScreenWidth, GameArt.ScreenHeight - StripY, Black);
