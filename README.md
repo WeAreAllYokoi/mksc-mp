@@ -22,6 +22,10 @@ This is a prototype for romhackers to learn from: online play for a game that is
 
 It runs on the USA version of Super Circuit.
 
+It also runs on Freemastered 4.0, a ROM hack of that version. Get it from
+[Nintenja's page](https://archive.org/details/mario-kart-super-circuit-freemastered), then open Mario Kart: Super
+Circuit in the launcher and press **Add a ROM hack…**.
+
 ## What it does
 
 The plugin runs Grand Prix cups, VS races and Battle rounds over an ADMG-101 room:
