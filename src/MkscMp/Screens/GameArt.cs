@@ -21,7 +21,8 @@ internal enum LetterStyle
 
 /// <summary>
 /// Reads the pictures the online screens are made of from the player's own ROM (USA). The addresses are where the game's
-/// menus load the same art from. Tiles and maps are LZ77-compressed; palettes are 15-bit BGR.
+/// menus load the same art from. Tiles and maps are LZ77-compressed; palettes are 15-bit BGR. Hacks change what
+/// courses have, so a course's pictures are checked, and something else is shown for one that is missing or unreadable.
 /// </summary>
 internal sealed class GameArt(ReadOnlyMemory<byte> rom)
 {
@@ -215,16 +216,16 @@ internal sealed class GameArt(ReadOnlyMemory<byte> rom)
 
     /// <summary>
     /// A course's picture, 80x64, by its place in the cups (cup x 4 + race). The Super NES courses, which follow the
-    /// game's own, have none: theirs is the track's map, as on the cup screen.
+    /// game's own, have none: theirs is the track's map, as on the cup screen. So is that of a hack's course without one.
     /// </summary>
     public Picture Course(int index) => index < CoursesPerTable
-        ? CoursePicture(CourseEntry(CourseIds, index))
-        : TrackPicture(CourseEntry(ExtraCourseIds, index - CoursesPerTable));
+        ? CardPicture(CourseEntry(CourseIds, index))
+        : TrackPicture(CourseEntry(ExtraCourseIds, index - CoursesPerTable)) ?? BlankCard();
 
     /// <summary>A Battle course's picture, by the arena's number.</summary>
-    public Picture Arena(int index) => CoursePicture(CourseEntry(ArenaIds, index));
+    public Picture Arena(int index) => CardPicture(CourseEntry(ArenaIds, index));
 
-    /// <summary>A course's name in the game's letters, 96x16.</summary>
+    /// <summary>A course's name in the game's letters, 96x16. Empty for a hack's course without one.</summary>
     public Picture CourseName(int index) => NamePicture(index < CoursesPerTable
         ? CourseEntry(CourseIds, index)
         : CourseEntry(ExtraCourseIds, index - CoursesPerTable));
@@ -232,28 +233,41 @@ internal sealed class GameArt(ReadOnlyMemory<byte> rom)
     /// <summary>A Battle course's name.</summary>
     public Picture ArenaName(int index) => NamePicture(CourseEntry(ArenaIds, index));
 
-    private int CourseEntry(int table, int index) => Pointer(CourseEntries + (Word(table + index * 4) - FirstCourseId) * 4);
+    private long? CourseEntry(int table, int index) => MaybePointer(CourseEntries + (MaybeWord(table + index * 4) - FirstCourseId) * 4);
 
-    private Picture CoursePicture(int entry)
+    private Picture CardPicture(long? entry) => CoursePicture(entry) ?? TrackPicture(entry) ?? BlankCard();
+
+    private Picture? CoursePicture(long? entry)
     {
-        byte[] pixels = Unpack(Pointer(entry + EntryPicture));
-        uint[] palette = Colors(Unpack(Pointer(entry + EntryPalette)));
+        if (MaybeUnpack(MaybePointer(entry + EntryPicture)) is not { } pixels || pixels.Length < TilePixels + CourseWidth * CourseHeight
+            || MaybeUnpack(MaybePointer(entry + EntryPalette)) is not { Length: >= 2 } colors)
+        {
+            return null;
+        }
+        uint[] palette = Colors(colors);
         var picture = new Picture(CourseWidth, CourseHeight);
         const int Columns = CourseWidth / TileSize;
         // One 8-bit tile for every cell, after an empty first tile. Color 0 is part of the picture here.
+        uint color = palette[0];
         for (int i = 0; i < CourseWidth * CourseHeight; i++)
         {
-            int cell = i / TilePixels;
-            picture.Set(cell % Columns * TileSize + i % TileSize, cell / Columns * TileSize + i % TilePixels / TileSize,
-                palette[pixels[TilePixels + i]]);
+            int cell = i / TilePixels, index = pixels[TilePixels + i];
+            // Freemastered 4.0 has a few pixels past its palette's end, which keep the color before them
+            color = index < palette.Length ? palette[index] : color;
+            picture.Set(cell % Columns * TileSize + i % TileSize, cell / Columns * TileSize + i % TilePixels / TileSize, color);
         }
         return picture;
     }
 
-    private Picture TrackPicture(int entry)
+    // The data can be longer than the map, as for one of R Advance's
+    private Picture? TrackPicture(long? entry)
     {
-        int track = Tracks + Word(Tracks + Word(entry + EntryTrack) * 4);
-        byte[] tiles = Tiles4(track + Word(track + TrackMap));
+        long? track = Tracks + MaybeWord(Tracks + MaybeWord(entry + EntryTrack) * 4);
+        if (MaybeUnpack(track + MaybeWord(track + TrackMap)) is not { Length: >= MapSize * MapSize / 2 } packed)
+        {
+            return null;
+        }
+        byte[] tiles = Nibbles(packed);
         uint[] palette = Colors(rom.Slice(MapPalette, BankColors * 2).Span);
         const int Columns = MapSize / TileSize, Left = (CourseWidth - MapSize) / 2, Top = (CourseHeight - MapSize) / 2;
         Picture picture = BlankCard();
@@ -265,12 +279,12 @@ internal sealed class GameArt(ReadOnlyMemory<byte> rom)
     }
 
     // On the cup screen a name lies on a pill that takes the row's colour; here only its letters are drawn
-    private Picture NamePicture(int entry)
+    private Picture NamePicture(long? entry)
     {
-        const int Columns = 12, Fill = 1, Outline = 4;
-        byte[] tiles = Tiles4(Pointer(entry + EntryName));
-        var picture = new Picture(Columns * TileSize, TileSize * 2);
-        for (int i = 0; i < tiles.Length; i++)
+        const int Columns = 12, Rows = 2, Fill = 1, Outline = 4;
+        byte[] tiles = MaybeUnpack(MaybePointer(entry + EntryName)) is { } packed ? Nibbles(packed) : [];
+        var picture = new Picture(Columns * TileSize, Rows * TileSize);
+        for (int i = 0; i < Math.Min(tiles.Length, Columns * Rows * TilePixels); i++)
         {
             int cell = i / TilePixels, y = cell / Columns * TileSize + i % TilePixels / TileSize;
             if (tiles[i] is Fill or Outline)
@@ -336,9 +350,10 @@ internal sealed class GameArt(ReadOnlyMemory<byte> rom)
     private byte[] Unpack(int offset) => GbaGraphics.DecompressLz77(rom.Span[offset..]);
 
     // 4-bit tiles as one index per byte
-    private byte[] Tiles4(int offset)
+    private byte[] Tiles4(int offset) => Nibbles(Unpack(offset));
+
+    private static byte[] Nibbles(byte[] packed)
     {
-        byte[] packed = Unpack(offset);
         byte[] pixels = new byte[packed.Length * 2];
         for (int i = 0; i < packed.Length; i++)
         {
@@ -347,9 +362,27 @@ internal sealed class GameArt(ReadOnlyMemory<byte> rom)
         return pixels;
     }
 
-    private int Word(int offset) => BinaryPrimitives.ReadInt32LittleEndian(rom.Span[offset..]);
+    // For what a hack can leave out or point elsewhere: null when it isn't in the ROM or can't be read, and for a null offset
+    private long? MaybeWord(long? offset) =>
+        offset is >= 0 && offset <= rom.Length - 4 ? BinaryPrimitives.ReadInt32LittleEndian(rom.Span[(int)offset..]) : null;
 
-    private int Pointer(int offset) => Word(offset) - Cartridge;
+    private long? MaybePointer(long? offset) => MaybeWord(offset) - Cartridge;
+
+    private byte[]? MaybeUnpack(long? offset)
+    {
+        if (offset is not >= 0 || offset >= rom.Length)
+        {
+            return null;
+        }
+        try
+        {
+            return Unpack((int)offset);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
 
     private static ushort[] Halfwords(ReadOnlySpan<byte> data)
     {
