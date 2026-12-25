@@ -340,6 +340,27 @@ public sealed class OnlineFlowTests
     }
 
     [Fact]
+    public void TheServersNameShowsWherePublicRacesAndTheirScoresAre()
+    {
+        _room.ServerName = "Rainbow Road Club";
+        _flow.Open();
+        Assert.Equal("Rainbow Road Club", Menu().Server);
+        Press(Keys.A);
+        Assert.Equal("Rainbow Road Club", Menu().Server);
+        Press(Keys.A, Keys.Down, Keys.A);
+        Press(default(Keys));
+        Assert.Equal("Rainbow Road Club", Shown<LeaderboardMessageView>().Server);
+
+        // Private races are on ADMG-101's server, whichever the player chose
+        Press(Keys.B, Keys.B, Keys.B, Keys.Down, Keys.A);
+        Assert.Equal(["MARIO GP", "VS", "BATTLE"], Menu().Choices);
+        Assert.Equal("", Menu().Server);
+        Press(Keys.B);
+        Assert.Equal(["PUBLIC", "PRIVATE"], Menu().Choices);
+        Assert.Equal("Rainbow Road Club", Menu().Server);
+    }
+
+    [Fact]
     public void ALeaderboardThatArrivesLateTakesNobodyOutOfWhereTheyWent()
     {
         var late = new TaskCompletionSource<IReadOnlyList<NetplayBoardRow>>();

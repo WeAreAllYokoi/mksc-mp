@@ -659,17 +659,20 @@ internal sealed class OnlineFlow(INetplayRoom room)
         }
     }
 
+    // Private races are always on ADMG-101's server, whichever the player chose, so that one's name could mislead there
+    private string Server => _private && _page != Page.Place ? "" : room.ServerName;
+
     private ScreenView MenuPage() => _page switch
     {
         Page.Message => new MessageView(_message),
         Page.SignedOut => new MessageView("SIGN IN TO ADMG-101 TO", "PLAY ONLINE."),
-        Page.Place => new MenuView(null, Choices(), _cursor, _cursor == 1 ? "ONLY FRIENDS CAN JOIN." : null),
-        Page.Leaderboard when _board is null => new LeaderboardMessageView("COULDN'T GET THE SCORES."),
-        Page.Leaderboard when _board.Count == 0 => new LeaderboardMessageView("NO SCORES YET."),
-        Page.Leaderboard => new LeaderboardView([.. _board.Skip(_boardPage * BoardPageRows).Take(BoardPageRows)]),
-        Page.Computers => new MenuView("COMPUTER RACERS", Choices(), _cursor, null),
-        Page.SearchFailed => new MenuView("COULDN'T FIND A RACE.", Choices(), _cursor, null),
-        _ => new MenuView(null, Choices(), _cursor, null),
+        Page.Place => new MenuView(null, Choices(), _cursor, _cursor == 1 ? "ONLY FRIENDS CAN JOIN." : null, Server),
+        Page.Leaderboard when _board is null => new LeaderboardMessageView(Server, "COULDN'T GET THE SCORES."),
+        Page.Leaderboard when _board.Count == 0 => new LeaderboardMessageView(Server, "NO SCORES YET."),
+        Page.Leaderboard => new LeaderboardView(Server, [.. _board.Skip(_boardPage * BoardPageRows).Take(BoardPageRows)]),
+        Page.Computers => new MenuView("COMPUTER RACERS", Choices(), _cursor, null, Server),
+        Page.SearchFailed => new MenuView("COULDN'T FIND A RACE.", Choices(), _cursor, null, Server),
+        _ => new MenuView(null, Choices(), _cursor, null, Server),
     };
 
     private ScreenView? RoomView(Backdrop behind, long now)

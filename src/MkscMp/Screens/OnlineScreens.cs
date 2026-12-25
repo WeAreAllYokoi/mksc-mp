@@ -20,7 +20,7 @@ internal static class OnlineScreens
     private const string LeaderboardTitle = "LEADERBOARD";
 
     /// <summary>A menu: a title, an optional question, and the choices under it.</summary>
-    public static void Menu(Painter paint, string? question, IReadOnlyList<string> choices, int cursor, string? note = null)
+    public static void Menu(Painter paint, string? question, IReadOnlyList<string> choices, int cursor, string? note = null, string server = "")
     {
         List<string> lines = question is null ? [] : [question];
         lines.AddRange(choices.Select((choice, i) => (i == cursor ? "> " : "  ") + choice));
@@ -29,6 +29,7 @@ internal static class OnlineScreens
             lines.Add(note);
         }
         Message(paint, Online, [.. lines]);
+        paint.Server(server);
     }
 
     /// <summary>A message on the menus' background.</summary>
@@ -134,10 +135,12 @@ internal static class OnlineScreens
 
     private static string Ordinal(int place) => place switch { 1 => "1ST", 2 => "2ND", 3 => "3RD", _ => $"{place}TH" };
 
-    /// <summary>A page of the season's leaderboard.</summary>
-    public static void Leaderboard(Painter paint, IReadOnlyList<NetplayBoardRow> rows)
+    /// <summary>A page of a server's leaderboard for the season.</summary>
+    public static void Leaderboard(Painter paint, string server, IReadOnlyList<NetplayBoardRow> rows)
     {
-        const int Top = 27, Step = 13, PlaceRight = 26, FaceX = 29, FaceSize = 12, NameX = 45, CupsRight = 194, CupsTitleRight = 186, PointsRight = 234;
+        // The server's name takes a line of its own, so the ten rows under it are a little closer
+        (int top, int step) = server.Length > 0 ? (39, 12) : (27, 13);
+        const int PlaceRight = 26, FaceX = 29, FaceSize = 12, NameX = 45, CupsRight = 194, CupsTitleRight = 186, PointsRight = 234;
         // A name of 16 letters ends right before two digits of cups, whose heading stands clear of the next one
         const int NameLetters = 16;
         paint.Backdrop();
@@ -146,13 +149,14 @@ internal static class OnlineScreens
         paint.Title(LeaderboardTitle);
         paint.TextRight("CUPS", CupsTitleRight, 5, LetterStyle.Gold);
         paint.TextRight("POINTS", PointsRight + 4, 5, LetterStyle.Gold);
+        paint.Server(server);
         for (int i = 0; i < rows.Count; i++)
         {
             NetplayBoardRow row = rows[i];
-            int y = Top + i * Step;
+            int y = top + i * step;
             if (row.IsMe)
             {
-                paint.OwnRow(y - 1, Step);
+                paint.OwnRow(y - 1, step);
             }
             paint.TextRight(row.Place.ToString(CultureInfo.InvariantCulture), PlaceRight, y - 2, LetterStyle.Number);
             paint.Face(row.Choice is >= 0 and < SeatInputs.Seats ? row.Choice : null, isMe: false, FaceX, y, FaceSize);
@@ -163,5 +167,9 @@ internal static class OnlineScreens
     }
 
     /// <summary>The leaderboard when there is nothing to list.</summary>
-    public static void LeaderboardMessage(Painter paint, string line) => Message(paint, LeaderboardTitle, line);
+    public static void LeaderboardMessage(Painter paint, string server, string line)
+    {
+        Message(paint, LeaderboardTitle, line);
+        paint.Server(server);
+    }
 }

@@ -13,9 +13,10 @@ internal abstract record ScreenView
 }
 
 /// <summary>Up to three choices, with a question above or a note below them.</summary>
-internal sealed record MenuView(string? Question, IReadOnlyList<string> Choices, int Cursor, string? Note) : ScreenView
+/// <param name="Server">The server public races are on, or empty where that isn't the one the choices are about.</param>
+internal sealed record MenuView(string? Question, IReadOnlyList<string> Choices, int Cursor, string? Note, string Server) : ScreenView
 {
-    public override void Draw(Painter paint) => OnlineScreens.Menu(paint, Question, Choices, Cursor, Note);
+    public override void Draw(Painter paint) => OnlineScreens.Menu(paint, Question, Choices, Cursor, Note, Server);
 }
 
 /// <summary>Stays until the player presses A, B or START, or a friend's room opens.</summary>
@@ -77,14 +78,14 @@ internal sealed record SeasonView(NetplayResult Result) : ScreenView
         OnlineScreens.SeasonPoints(paint, Result.Place, Result.Points, Result.Bonus, Result.Total);
 }
 
-/// <summary>A page of the season's leaderboard.</summary>
-internal sealed record LeaderboardView(params NetplayBoardRow[] Rows) : ScreenView
+/// <summary>A page of a server's leaderboard for the season.</summary>
+internal sealed record LeaderboardView(string Server, params NetplayBoardRow[] Rows) : ScreenView
 {
-    public override void Draw(Painter paint) => OnlineScreens.Leaderboard(paint, Rows);
+    public override void Draw(Painter paint) => OnlineScreens.Leaderboard(paint, Server, Rows);
 }
 
 /// <summary>The leaderboard when there is nothing to list.</summary>
-internal sealed record LeaderboardMessageView(string Line) : ScreenView
+internal sealed record LeaderboardMessageView(string Server, string Line) : ScreenView
 {
-    public override void Draw(Painter paint) => OnlineScreens.LeaderboardMessage(paint, Line);
+    public override void Draw(Painter paint) => OnlineScreens.LeaderboardMessage(paint, Server, Line);
 }

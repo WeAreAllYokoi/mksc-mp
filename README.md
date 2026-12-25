@@ -43,6 +43,8 @@ The plugin runs Grand Prix cups, VS races and Battle rounds over an ADMG-101 roo
 - A server can keep a season for public cups. A finished cup then gives points by place, and SEASON POINTS shows them
   after the trophies. Leaving a cup early costs a warning, and points if the player still has one; the question whether
   to leave says which. PUBLIC's MARIO GP asks for RACE or LEADERBOARD, which lists the best 100.
+- Several people can run a server for the game, each with its own races and season. The public menus and LEADERBOARD name
+  the one the player chose in the launcher.
 - START asks whether to leave, from the first vote on. A race goes on meanwhile. While a room is still being found or
   filled, B leaves it.
 - A race ends 10 seconds (600 round frames) after the first racer finishes; the racers still on the track are marked

@@ -7,6 +7,8 @@ internal sealed class FakeRoom : INetplayRoom
 {
     public bool IsAvailable { get; set; } = true;
 
+    public string ServerName { get; set; } = "";
+
     public NetplayState State { get; private set; } = NetplayState.None;
 
     public List<string> Asked { get; } = [];

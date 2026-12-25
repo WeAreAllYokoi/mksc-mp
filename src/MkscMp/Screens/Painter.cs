@@ -84,6 +84,29 @@ internal sealed class Painter(UiCanvas canvas, ArtLibrary art)
         }
     }
 
+    /// <summary>The server the player is on, under the title; nothing without a name. A long name loses what doesn't fit.</summary>
+    public void Server(string name)
+    {
+        const string Label = "SERVER: ";
+        const int X = 4, Y = 22;
+        int letters = (GameArt.ScreenWidth - X) / LetterWidth - Label.Length;
+        if (name.Length > 0)
+        {
+            string plain = Plain(name);
+            Text(Label + (plain.Length > letters ? plain[..letters] : plain), X, Y, LetterStyle.Gold);
+        }
+    }
+
+    // The font has no accents, and '>' is the menus' cursor. The game runs without the language data that string.Normalize
+    // needs to take accents off, so the letters are listed.
+    private static string Plain(string name)
+    {
+        const string Accented = "ÀÁÂÃÄÅĀĂĄÇĆĈĊČÐĎĐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦÌÍÎÏĨĪĬĮİĴĶĹĻĽĿŁÑŃŅŇÒÓÔÕÖØŌŎŐŔŖŘŚŜŞŠŢŤŦÙÚÛÜŨŪŬŮŰŲŴÝŶŸŹŻŽ";
+        const string Bare = "AAAAAAAAACCCCCDDDEEEEEEEEEGGGGHHIIIIIIIIIJKLLLLLNNNNOOOOOOOOORRRSSSSTTTUUUUUUUUUUWYYYZZZ";
+        return string.Concat(name.ToUpperInvariant().Select(c =>
+            c == '>' ? '?' : Accented.IndexOf(c, StringComparison.Ordinal) is >= 0 and var i ? Bare[i] : c));
+    }
+
     /// <summary>Keeps a title readable when a race shows behind it.</summary>
     public void TitleBar() => Fill(0, 0, GameArt.ScreenWidth, BarHeight, Black);
 
