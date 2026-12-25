@@ -88,11 +88,14 @@ release with a later compatible ModApi loads it too.
 
 ## Playing on your own server
 
-Public rooms only accept the mods the server names for the game, so set `admg_room_public_mods_mario-kart-super-circuit`
-in its Nakama configuration; ADMG-101's `server/nakama/README.md` has the form. Private rooms need no setting.
+Anyone can run a server for these races.
+[Run a server with online rooms](https://github.com/ADMG-101/admg-101/blob/master/server/shard/README.md) shows how to
+set one up. Then put the mod's `.zip` in the server's `mods/mario-kart-super-circuit/` folder, and every player who joins
+gets it.
 
-`admg_season_mario-kart-super-circuit_gp=on` turns on the season for public cups. The same README lists its numbers,
-such as the points by place and the penalty. Without it, LEADERBOARD says that it couldn't get the scores.
+For the season's points and LEADERBOARD, set `SEASONS=mario-kart-super-circuit/gp` in the server's `shard.env`.
+`SEASON_RULES` below it changes the points by place, the penalty and the other rules. Without a season, LEADERBOARD says
+that it couldn't get the scores.
 
 ## How it's made
 
